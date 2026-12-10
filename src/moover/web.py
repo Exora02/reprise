@@ -1,0 +1,185 @@
+"""Local web UI. Binds to 127.0.0.1 only: it holds your streaming sessions."""
+
+from __future__ import annotations
+
+import queue
+import threading
+import traceback
+from dataclasses import asdict, fields
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse, RedirectResponse, Response
+from starlette.routing import Route
+from starlette.templating import Jinja2Templates
+
+from . import transfer
+from .models import Prefs
+from .providers import PROVIDERS
+from .store import Store
+
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+
+
+class App:
+    def __init__(self, store: Store, providers: dict | None = None):
+        self.store = store
+        self.providers = providers if providers is not None else PROVIDERS
+        self.clients: dict = {}
+        self.errors: dict[str, str] = {}
+        self.jobs: queue.Queue = queue.Queue()
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def _worker(self) -> None:
+        while True:
+            job_id, fn = self.jobs.get()
+            try:
+                fn()
+            except Exception as e:  # shown on the job page; the worker keeps running
+                traceback.print_exc()
+                self.store.update_job(job_id, state="failed", error=f"{type(e).__name__}: {e}")
+
+    def submit(self, job_id: int, fn) -> None:
+        self.store.update_job(job_id, state="queued")
+        self.jobs.put((job_id, fn))
+
+    def client(self, name: str):
+        """Connected client, reconnecting from stored (non-secret) settings when possible."""
+        if name not in self.clients:
+            saved = self.store.get_setting(f"conn.{name}")
+            if saved is None:
+                raise LookupError(f"{self.providers[name].label} is not connected")
+            self.clients[name] = self.providers[name](**saved)
+        return self.clients[name]
+
+    def connected(self) -> dict[str, bool]:
+        return {n: n in self.clients or self.store.get_setting(f"conn.{n}") is not None for n in self.providers}
+
+
+def build(store: Store | None = None, providers: dict | None = None) -> Starlette:
+    app = App(store or Store(), providers)
+    st = app.store
+
+    def page(request: Request, name: str, **ctx) -> Response:
+        return templates.TemplateResponse(request, name, {"providers": app.providers, **ctx})
+
+    def back(url: str) -> RedirectResponse:
+        return RedirectResponse(url, status_code=303)
+
+    def index(request: Request):
+        jobs = [(j, st.counts(j["id"])) for j in st.jobs()]
+        return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs)
+
+    async def connect(request: Request):
+        name = request.path_params["name"]
+        form = dict(await request.form())
+        cls = app.providers[name]
+        kwargs = {k: form.get(k, "") for k, _, _ in cls.fields}
+        try:
+            # Minim opens the service login page and waits for the redirect.
+            app.clients[name] = await run_in_threadpool(cls, **kwargs)
+            app.errors.pop(name, None)
+            st.set_setting(f"conn.{name}", {k: kwargs[k] for k, _, kind in cls.fields if kind == "text"})
+        except Exception as e:
+            app.errors[name] = f"{type(e).__name__}: {e}"
+        return back("/")
+
+    def disconnect(request: Request):
+        name = request.path_params["name"]
+        app.clients.pop(name, None)
+        st.delete_setting(f"conn.{name}")
+        return back("/")
+
+    def playlists(request: Request):
+        src, dst = request.query_params["src"], request.query_params["dst"]
+        if src == dst:
+            return page(request, "error.html", message="Pick two different services.")
+        try:
+            pls = app.client(src).playlists()
+            app.client(dst)
+        except Exception as e:
+            return page(request, "error.html", message=f"{type(e).__name__}: {e}")
+        return page(request, "playlists.html", src=src, dst=dst, playlists=pls)
+
+    async def create_jobs(request: Request):
+        form = await request.form()
+        src, dst = form["src"], form["dst"]
+        names = {pid: form.get(f"name_{pid}", pid) for pid in form.getlist("playlist")}
+        last = None
+        for pid, name in names.items():
+            last = st.create_job(src, pid, name, dst)
+            app.submit(last, lambda j=last: transfer.plan(st, j, app.client(src), app.client(dst)))
+        return back(f"/jobs/{last}" if len(names) == 1 else "/")
+
+    def job(request: Request):
+        job_id = request.path_params["id"]
+        j = st.job(job_id)
+        if not j:
+            return page(request, "error.html", message="No such transfer.")
+        status = request.query_params.get("status")
+        return page(request, "job.html", job=j, counts=st.counts(job_id), items=st.items(job_id, status),
+                    status=status)
+
+    def review(request: Request):
+        job_id = request.path_params["id"]
+        return page(request, "review.html", job=st.job(job_id), items=st.items(job_id, "review"))
+
+    async def save_review(request: Request):
+        job_id = request.path_params["id"]
+        form = await request.form()
+        for key, choice in form.items():
+            if key.startswith("pos_") and choice:
+                transfer.decide(st, job_id, int(key[4:]), choice)
+        return back(f"/jobs/{job_id}")
+
+    def action(request: Request):
+        job_id, what = request.path_params["id"], request.path_params["action"]
+        j = st.job(job_id)
+        if what == "delete":
+            st.delete_job(job_id)
+            return back("/")
+        dst = lambda: app.client(j["dst"])  # noqa: E731
+        fn = {
+            "apply": lambda: transfer.apply(st, job_id, dst()),
+            "recheck": lambda: transfer.recheck(st, job_id, dst()),
+            "replan": lambda: transfer.plan(st, job_id, app.client(j["src"]), dst()),
+            "undo": lambda: transfer.undo(st, job_id, dst()),
+        }[what]
+        app.submit(job_id, fn)
+        return back(f"/jobs/{job_id}")
+
+    def report(request: Request):
+        job_id = request.path_params["id"]
+        return PlainTextResponse(transfer.report_csv(st, job_id), media_type="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="moover-{job_id}.csv"'})
+
+    async def settings(request: Request):
+        if request.method == "POST":
+            form = await request.form()
+            prefs = {}
+            for f in fields(Prefs):
+                if f.type == "bool":
+                    prefs[f.name] = f.name in form
+                elif f.type == "float":
+                    prefs[f.name] = min(1.0, max(0.0, float(form[f.name])))
+                else:
+                    prefs[f.name] = form[f.name]
+            st.set_setting("prefs", prefs)
+            return back("/settings?saved=1")
+        return page(request, "settings.html", prefs=asdict(st.prefs()), saved="saved" in request.query_params)
+
+    return Starlette(routes=[
+        Route("/", index),
+        Route("/connect/{name}", connect, methods=["POST"]),
+        Route("/disconnect/{name}", disconnect, methods=["POST"]),
+        Route("/playlists", playlists),
+        Route("/jobs", create_jobs, methods=["POST"]),
+        Route("/jobs/{id:int}", job),
+        Route("/jobs/{id:int}/review", review),
+        Route("/jobs/{id:int}/review", save_review, methods=["POST"]),
+        Route("/jobs/{id:int}/report.csv", report),
+        Route("/jobs/{id:int}/{action:str}", action, methods=["POST"]),
+        Route("/settings", settings, methods=["GET", "POST"]),
+    ])

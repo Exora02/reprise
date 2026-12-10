@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>{{ providers[src].label }} to {{ providers[dst].label }}</h1>
+<form method="post" action="/jobs">
+  <input type="hidden" name="src" value="{{ src }}"><input type="hidden" name="dst" value="{{ dst }}">
+  <div class="card">
+    <label class="row" style="color:inherit;font-size:inherit;margin:0 0 .5rem">
+      <input type="checkbox" onclick="document.querySelectorAll('input[name=playlist]').forEach(c => c.checked = this.checked)"> Select all
+    </label>
+    {% for p in playlists %}
+    <label class="choice">
+      <input type="checkbox" name="playlist" value="{{ p.id }}">
+      <input type="hidden" name="name_{{ p.id }}" value="{{ p.name }}">
+      <span><b>{{ p.name }}</b>{% if p.count is not none %} <span class="muted">{{ p.count }} tracks</span>{% endif %}</span>
+    </label>
+    {% endfor %}
+  </div>
+  <div class="sticky"><button class="primary">Match selected playlists (dry run)</button></div>
+</form>
+{% endblock %}

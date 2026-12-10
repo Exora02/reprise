@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% macro dur(t) %}{% if t.duration %}{{ (t.duration // 60) | int }}:{{ "%02d" | format((t.duration % 60) | int) }}{% endif %}{% endmacro %}
+{% macro choice(i, c) %}
+    <label class="choice">
+      <input type="radio" name="pos_{{ i.pos }}" value="{{ c.track.id }}" {% if i.best and i.best.id == c.track.id %}checked{% endif %}>
+      <span class="track"><b>{{ c.track.title }}{% if c.track.version %} ({{ c.track.version }}){% endif %}</b>
+        <span class="muted">{{ [c.track.artists | join(", "), c.track.album, dur(c.track), c.track.quality_label,
+          "E" if c.track.explicit else "", "score %.2f" | format(c.score)] | select | join(" · ") }}</span>
+        {% if c.reasons %}<span class="muted missing">{{ c.reasons | join("; ") }}</span>{% endif %}
+        <a class="muted" href="{{ c.track.url }}" target="_blank" rel="noopener">listen</a></span>
+    </label>
+{% endmacro %}
+{% block body %}
+<h1>Review: {{ job.name }}</h1>
+{% if not items %}
+  <div class="card"><p>Nothing left to review.</p><a class="button primary" href="/jobs/{{ job.id }}">Back to transfer</a></div>
+{% else %}
+<p class="muted">moover was not sure about these tracks. Pick the right version, or "No match". Your answers are remembered for every future transfer.</p>
+<form method="post">
+  {% for i in items %}
+  <div class="card">
+    <div class="track"><b>{{ i.src.title }}</b>
+      <span class="muted">{{ [i.src.artists | join(", "), i.src.album, dur(i.src), i.src.isrc] | select | join(" · ") }}</span>
+      {% if i.src.url %}<a class="muted" href="{{ i.src.url }}" target="_blank" rel="noopener">open source</a>{% endif %}</div>
+    {% for c in i.candidates if c.score > 0 %}{{ choice(i, c) }}{% endfor %}
+    <label class="choice"><input type="radio" name="pos_{{ i.pos }}" value="none"><span><b>No match</b> <span class="muted">skip this track</span></span></label>
+    {% set rejected = i.candidates | selectattr("score", "le", 0) | list %}
+    {% if rejected %}<details><summary>{{ rejected | length }} rejected candidates</summary>
+      {% for c in rejected %}{{ choice(i, c) }}{% endfor %}</details>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="sticky"><button class="primary">Save answers</button></div>
+</form>
+{% endif %}
+{% endblock %}

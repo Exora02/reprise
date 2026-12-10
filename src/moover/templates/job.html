@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block head %}{% if job.state in ["queued", "planning"] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block body %}
+<h1>{{ job.name }}</h1>
+<p class="muted">{{ providers[job.src].label }} to {{ providers[job.dst].label }} · {{ job.state }}</p>
+
+{% if job.state in ["queued", "planning"] %}
+<div class="card">
+  <p>Matching {{ job.done }} / {{ job.total or "?" }} tracks…</p>
+  <div class="bar"><div style="width: {{ (100 * job.done / job.total) | round if job.total else 0 }}%"></div></div>
+</div>
+{% endif %}
+{% if job.error %}<div class="card"><p class="error">{{ job.error }}</p></div>{% endif %}
+
+<div class="card">
+  <div class="stats">
+    <a href="/jobs/{{ job.id }}"><span class="pill">all</span></a>
+    {% for s in ["matched", "review", "missing"] %}
+      <a href="?status={{ s }}"><span class="pill {{ s }}">{{ counts[s] or 0 }} {{ s }}</span></a>
+    {% endfor %}
+  </div>
+  <div class="row" style="margin-top:1rem">
+    {% if counts.review %}<a class="button primary" href="/jobs/{{ job.id }}/review">Review {{ counts.review }} uncertain</a>{% endif %}
+    {% if job.state in ["ready", "review", "applied", "failed"] %}
+      <form class="inline" method="post" action="/jobs/{{ job.id }}/apply"><button {% if not counts.review %}class="primary"{% endif %}>
+        {% if job.dst_playlist %}Add new tracks to {{ providers[job.dst].label }}{% else %}Apply to {{ providers[job.dst].label }}{% endif %}</button></form>
+      <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck"><button>Recheck missing</button></form>
+      <form class="inline" method="post" action="/jobs/{{ job.id }}/replan"><button>Sync again</button></form>
+    {% endif %}
+    {% if job.state == "applied" and job.created_playlist %}
+      <form class="inline" method="post" action="/jobs/{{ job.id }}/undo" onsubmit="return confirm('Delete the playlist moover created?')"><button class="danger">Undo</button></form>
+    {% endif %}
+    <a class="button" href="/jobs/{{ job.id }}/report.csv">CSV report</a>
+    <form class="inline" method="post" action="/jobs/{{ job.id }}/delete" onsubmit="return confirm('Forget this transfer? Playlists on the services are kept.')"><button>Forget</button></form>
+  </div>
+  {% if counts.review and job.state != "applied" %}<p class="muted">Uncertain tracks are not added until you review them.</p>{% endif %}
+</div>
+
+<div class="card">
+<table>
+  <tr><th>#</th><th>Source</th><th>Match</th><th class="hide-sm">Quality</th></tr>
+  {% for i in items %}
+  <tr>
+    <td class="muted">{{ i.pos + 1 }}</td>
+    <td class="track"><b>{{ i.src.title }}</b><span class="muted">{{ i.src.artists | join(", ") }}</span></td>
+    <td class="track">
+      <span class="pill {{ i.status }}">{{ i.status }}{% if i.decided_by == "user" %} by you{% endif %}</span>
+      {% if i.best %}<a href="{{ i.best.url }}" target="_blank" rel="noopener"><b>{{ i.best.title }}{% if i.best.version %} ({{ i.best.version }}){% endif %}</b></a>
+        <span class="muted">{{ [i.best.artists | join(", "), i.best.album] | select | join(" · ") }}</span>
+      {% elif i.candidates %}<span class="muted">Closest: {{ i.candidates[0].track.title }} ({{ i.candidates[0].reasons | join("; ") }})</span>{% endif %}
+    </td>
+    <td class="hide-sm">{{ i.best.quality_label if i.best else "" }}{% if i.best and i.best.explicit %} <span class="pill">E</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

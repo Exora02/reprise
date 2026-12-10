@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Settings</h1>
+{% if saved %}<p class="ok">Saved.</p>{% endif %}
+<form method="post" class="card">
+  <h2>When several versions match</h2>
+  <label for="explicit">Explicit or clean</label>
+  <select id="explicit" name="explicit">
+    {% for v, l in [("prefer", "Prefer explicit"), ("avoid", "Prefer clean"), ("match", "Same as the source")] %}
+    <option value="{{ v }}" {% if prefs.explicit == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+  </select>
+  <label for="remaster">Remasters</label>
+  <select id="remaster" name="remaster">
+    {% for v, l in [("any", "No preference"), ("original", "Prefer the original release"), ("remaster", "Prefer remasters")] %}
+    <option value="{{ v }}" {% if prefs.remaster == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+  </select>
+  <label class="row" style="color:inherit;font-size:inherit;margin-top:1rem"><input type="checkbox" name="atmos" {% if prefs.atmos %}checked{% endif %}> Prefer Dolby Atmos versions</label>
+  <label class="row" style="color:inherit;font-size:inherit"><input type="checkbox" name="dedupe" {% if prefs.dedupe %}checked{% endif %}> Skip duplicate tracks in a playlist</label>
+  <p class="muted">Order of preference: available in your region, explicit setting, Atmos (if enabled), highest bit depth and sample rate, original album over compilation, remaster setting.</p>
+
+  <h2 style="margin-top:1.5rem">How sure moover must be</h2>
+  <label for="auto_accept">Add without asking at score (0 to 1)</label>
+  <input id="auto_accept" name="auto_accept" type="number" step="0.01" min="0" max="1" value="{{ prefs.auto_accept }}">
+  <label for="review_min">Ask you from score (below: reported missing)</label>
+  <input id="review_min" name="review_min" type="number" step="0.01" min="0" max="1" value="{{ prefs.review_min }}">
+  <p><button class="primary">Save</button></p>
+</form>
+{% endblock %}

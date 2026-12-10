@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "moover-music"
+version = "0.1.0"
+description = "Local, unlimited playlist transfer between Spotify, TIDAL and Qobuz that refuses wrong matches and picks the best quality."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11"
+dependencies = [
+  # Minim 2.0 is not on PyPI yet; pinned to a reviewed commit of its dev branch.
+  "minim @ git+https://github.com/bbye98/minim@9b1c809784f55003e007547e7ef6e814f671a9aa",
+  "starlette>=0.40",
+  "jinja2>=3.1",
+  "python-multipart>=0.0.9",
+  "uvicorn>=0.30",
+]
+
+[project.scripts]
+moover = "moover.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx2"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/moover"]
