@@ -21,6 +21,30 @@ from .providers import PROVIDERS
 from .store import Store
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
+
+
+class LocalOnly:
+    """Stops other websites from driving Reprise through your browser.
+
+    - The Host header must be a loopback name: blocks DNS rebinding.
+    - A write (POST) carrying an Origin must come from Reprise's own pages: blocks cross-site form posts.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope["headers"])
+            host = headers.get(b"host", b"").decode("latin-1")
+            ok = host.rsplit(":", 1)[0] in LOOPBACK or host in LOOPBACK
+            origin = headers.get(b"origin", b"").decode("latin-1")
+            if ok and scope["method"] not in ("GET", "HEAD") and origin:
+                ok = origin in (f"http://{host}", f"https://{host}")
+            if not ok:
+                return await PlainTextResponse("Blocked: Reprise only answers its own pages.", 403)(scope, receive, send)
+        await self.app(scope, receive, send)
 
 
 class App:
@@ -169,7 +193,7 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
             return back("/settings?saved=1")
         return page(request, "settings.html", prefs=asdict(st.prefs()), saved="saved" in request.query_params)
 
-    return Starlette(routes=[
+    return LocalOnly(Starlette(routes=[
         Route("/", index),
         Route("/connect/{name}", connect, methods=["POST"]),
         Route("/disconnect/{name}", disconnect, methods=["POST"]),
@@ -181,4 +205,4 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
         Route("/jobs/{id:int}/report.csv", report),
         Route("/jobs/{id:int}/{action:str}", action, methods=["POST"]),
         Route("/settings", settings, methods=["GET", "POST"]),
-    ])
+    ]))

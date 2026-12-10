@@ -1,74 +1,153 @@
-# Reprise
+<p align="center">
+  <img src="docs/assets/banner.svg" width="880" alt="Reprise: a repeat sign whose two dots are lit like visor eyes, next to a tracklist where each song is matched, missing or to check">
+</p>
 
-Move your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL** and **Qobuz**, locally, with no track limits and no account on a third-party server.
+<p align="center">
+  <a href="https://github.com/Exora02/reprise/actions/workflows/tests.yml"><img src="https://github.com/Exora02/reprise/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0b0b0b" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-0b0b0b" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/status-alpha-ec8603" alt="Status: alpha">
+</p>
 
-Reprise is built around two rules:
+<p align="center">
+  <a href="#why">Why</a> ·
+  <a href="#how-matching-works">How matching works</a> ·
+  <a href="#what-moves">What moves</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#connect-your-services">Connect</a> ·
+  <a href="#privacy-and-safety">Privacy</a> ·
+  <a href="PLAN.md">Roadmap</a>
+</p>
 
-1. **Never add the wrong song.** A track that has no real equivalent is reported as missing, not replaced by the closest name. When Reprise is unsure, it asks you.
-2. **Always pick the best version.** When several releases of the same recording exist, Reprise picks the one available in your region, with your explicit/clean preference, at the highest quality (24/192 over 24/96 over 16/44.1), and prefers the original album over a compilation.
+---
 
-> Status: early alpha. The matching engine is tested; the service adapters have not yet been run against every live account type. Please report what breaks.
+Reprise moves your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL** and **Qobuz**. It runs on your computer, has no track limit, and is built around two rules:
+
+1. **Never add the wrong song.** If a track has no real equivalent, Reprise says so. It does not quietly swap in the closest title. When it is not sure, it asks you.
+2. **Always pick the best version.** When a recording exists several times on the destination, Reprise takes the one available in your country, with your explicit or clean preference, at the highest quality, from the original album rather than a compilation.
+
+## Why
+
+Most transfer tools match by name and hope. They will happily turn *Oiseau* by Django into *Oiseau de minuit* by Django Santana, add a karaoke cover in place of the original, or pick the 16-bit compilation copy when a 24-bit original exists. Many also cap free transfers at a few hundred tracks.
+
+|  | Typical online transfer service | Reprise |
+|---|---|---|
+| Track limit | Often capped on the free plan | None |
+| Where it runs | Their servers, holding your tokens | Your computer |
+| No real equivalent | Closest name is added | Reported missing, or you decide |
+| Several versions | Usually the first search result | Best quality, your explicit and edition choices |
+| Running it again | Duplicates | Adds only what is new, remembers your answers |
+
+<table>
+  <tr>
+    <td width="68%"><img src="docs/assets/transfer.png" alt="A transfer: 4 matched, 1 to check, 1 missing, with the tracklist and the quality of each match"></td>
+    <td width="32%"><img src="docs/assets/review-phone.png" alt="The review screen on a phone: pick the right version or no match"></td>
+  </tr>
+  <tr>
+    <td>Every transfer is a dry run first. Nothing is written until you press Add.</td>
+    <td>Uncertain items wait for your answer.</td>
+  </tr>
+</table>
+
+<sub>Screenshots use demo data.</sub>
 
 ## How matching works
 
-For each source track:
+```mermaid
+flowchart LR
+    A[Source item] --> B{"ISRC or UPC<br/>lookup"}
+    B -->|found| C[Candidates]
+    B -->|nothing certain| S[Text search] --> C
+    C --> V["Hard vetoes<br/>title words, artist,<br/>version, duration"]
+    V --> SC[Score 0 to 1]
+    SC -->|"0.95 and up"| ADD[Added]
+    SC -->|"0.6 to 0.95"| ASK[You decide]
+    SC -->|"below 0.6"| MISS[Reported missing]
+    ADD --> R["Best version<br/>quality, explicit, edition"]
+```
 
-1. **ISRC lookup** on the destination (the recording code labels assign). This finds every release of the same recording.
-2. **Text search** only if the ISRC finds nothing acceptable.
-3. **Hard vetoes** reject a candidate before any scoring:
-   - the core title has words the source does not have ("Oiseau" vs "Oiseau de minuit");
-   - the primary artist differs ("Django" vs "Django Santana");
-   - the version differs: live, remix (and by whom), acoustic, instrumental, karaoke, cover, sped up or slowed, demo, re-recorded, other language;
-   - the duration differs by more than 10 seconds.
-4. **Score** what is left (title, all artists, duration, album). Noise that services spell differently is ignored: "- 2011 Remaster" vs a separate version field, "feat." in the title vs the artist list, accents, punctuation.
-5. **Decide**: at or above 0.95 the track is added; between 0.6 and 0.95 you review it; below, it is reported missing. A same-ISRC candidate with contradicting metadata (for example a title in another script) is always sent to review, never dropped silently.
-6. **Rank** the accepted versions by your preferences and quality.
+**Tracks** are looked up by ISRC, the code labels give each recording. Text search is only a fallback. A candidate is refused outright when:
 
-Your review answers are stored and reused: Reprise never asks the same question twice.
+- its title has words the source does not have (*Oiseau* vs *Oiseau de minuit*);
+- the main artist differs (*Django* vs *Django Santana*);
+- it is another version: live, remix (or another remixer), acoustic, instrumental, karaoke, cover, sped up or slowed, demo, re-recorded, other language;
+- its length differs by more than 10 seconds.
 
-**Albums** follow the same idea: UPC barcode first, then title + artist + track count. A live album, a tribute, or an album with a very different track list is refused. Deluxe and standard editions are told apart; you choose whether to keep the same edition, or prefer deluxe or standard.
+Spelling noise is ignored: "- 2011 Remaster" against a separate version field, "feat." in the title against the artist list, accents and punctuation. A same-ISRC candidate with contradicting details (a title in another script, for example) always goes to you, never to the bin.
 
-**Artists** are never matched by name alone. Many artists share a name, so Reprise needs evidence:
-- the artist appeared on songs you already transferred (strongest: transfer songs first), or
-- enough of the artist's albums exist on both sides.
+**Albums** are looked up by UPC barcode, then by title, artist and track count. Live albums, tributes and very different track lists are refused. Deluxe and standard editions are told apart, and you choose which one you want.
 
-Same name without evidence goes to review, with a few albums of each candidate shown so you can tell them apart.
+**Artists** are never matched by name alone. A same-name artist is accepted only with evidence: it appeared on songs you already transferred, or enough of its albums exist on both sides. Otherwise you decide, with a few albums of each candidate shown.
 
-## Features
+**The best version** is chosen in this order: available in your country, your edition choice, your explicit choice, Dolby Atmos (if you want it), bit depth and sample rate (24/192 over 24/96 over 16/44.1), original album over compilation, your remaster choice.
 
-- Local web UI (binds to 127.0.0.1 only)
-- Playlists and liked songs (in order), saved albums, followed artists
-- Dry run first: nothing is written until you press Apply
-- Review screen for uncertain matches, with links to listen to each candidate
-- Sync again: re-running a transferred playlist only adds the new tracks
-- Recheck missing tracks later (catalogs change)
-- Copies playlist descriptions, and custom covers where the destination allows it (Spotify, TIDAL; Qobuz builds its own covers)
-- Undo: deletes the playlist Reprise created (never touches others)
-- CSV report of every track, with the reason when a match was refused
-- Duplicate removal (optional)
-- Gentle on the services: requests are paced per service so rate limits are rarely hit; on a 429 Reprise waits as asked, halves its pace and recovers slowly
-- Dark theme by default, light theme one click away, readable on a phone
+Your answers are stored and reused, so Reprise never asks the same question twice.
+
+## What moves
+
+|  | Spotify | TIDAL | Qobuz |
+|---|:---:|:---:|:---:|
+| Playlists, in order | read, write | read, write | read, write |
+| Liked songs | read, write | read, write | read, write |
+| Saved albums | read, write | read, write | read, write |
+| Followed artists | read, write | read, write | read, write |
+| Playlist description | copied | copied | copied |
+| Playlist cover | copied | copied | not possible, Qobuz builds its own |
+| Audio quality shown | not in the API | Lossless, Hi-Res, Atmos | exact bit depth and sample rate |
+| API | official | official | unofficial (web player) |
+
+Requests are paced per service, so rate limits are rarely hit. When a service still says "too many requests", Reprise waits as long as it is told, halves its pace, then speeds up again slowly.
 
 ## Install
 
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv tool install git+https://github.com/Exora02/reprise
 reprise
 ```
 
-This opens http://127.0.0.1:8765. To run from a clone: `uv run reprise`.
+Your browser opens http://127.0.0.1:8765. To run from a clone instead: `uv sync && uv run reprise`.
 
-## Connecting services
+## Connect your services
 
-You use your own API credentials; Reprise has no server and no shared keys.
+You use your own API access. Reprise has no server and ships no shared keys.
 
-- **Spotify**: create an app at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) (Web API), add the redirect URI `http://127.0.0.1:8766/callback`, and paste its Client ID. Since February 2026, Development Mode apps need a Premium account owner and allow up to 5 users.
-- **TIDAL**: create an app at [developer.tidal.com](https://developer.tidal.com/dashboard), add the same redirect URI, enable the playlists, collection, search and user scopes, and paste the Client ID and secret.
-- **Qobuz**: Qobuz has no public API. Reprise logs in the way the Qobuz Web Player does, so it can break when Qobuz changes its web player, and it may not be allowed by Qobuz's terms of service. Your password goes to Qobuz only; Reprise does not store it.
+<details>
+<summary><b>Spotify</b></summary>
 
-Tokens are stored locally by [Minim](https://github.com/bbye98/minim), the library Reprise uses to talk to each service. Reprise's own data (transfers, remembered decisions, settings) lives in `~/.local/share/reprise/reprise.db` (or `$REPRISE_HOME`).
+1. Create an app at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and select **Web API**.
+2. Add the redirect URI `http://127.0.0.1:8766/callback`.
+3. Paste the app's **Client ID** in Reprise and log in.
+
+Since February 2026, apps in Development Mode need a Premium account owner and allow up to 5 users.
+</details>
+
+<details>
+<summary><b>TIDAL</b></summary>
+
+1. Create an app at [developer.tidal.com/dashboard](https://developer.tidal.com/dashboard).
+2. Add the redirect URI `http://127.0.0.1:8766/callback` and enable the playlists, collection, search and user scopes.
+3. Paste the **Client ID** and **Client secret** in Reprise and log in.
+</details>
+
+<details>
+<summary><b>Qobuz</b></summary>
+
+Qobuz has no public API. Reprise logs in the way the Qobuz web player does, so it can break when Qobuz changes its player, and it may go against Qobuz's terms of service. Your password is sent to Qobuz only and is never stored.
+</details>
+
+## Privacy and safety
+
+- Everything runs on your computer. No telemetry, no account, no third-party server.
+- The web interface listens on 127.0.0.1 only, and refuses requests coming from other websites.
+- Nothing is written to a service before you press Add.
+- Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
+- Service tokens are stored locally by [Minim](https://github.com/bbye98/minim). Reprise's own data (transfers, remembered answers, settings) lives in `~/.local/share/reprise/reprise.db`, or in `$REPRISE_HOME`.
+
+## Status
+
+Reprise is in alpha. The matching engine is covered by tests, including a set of tricky cases taken from real false matches. The service adapters still need a full pass against live accounts of every type. Please [open an issue](https://github.com/Exora02/reprise/issues) with the CSV report when a match is wrong: every false match becomes a test case.
 
 ## Development
 
@@ -77,10 +156,20 @@ uv sync
 uv run pytest
 ```
 
-`tests/test_matcher.py` is the golden set of tricky matches. Every false match found in the wild should become a case there.
+```
+src/reprise/
+  normalize.py   titles, version tags, artist names
+  matcher.py     vetoes, scores, best-version ranking
+  transfer.py    dry run, review, apply, sync
+  providers/     Spotify, TIDAL and Qobuz adapters, request pacing
+  web.py         local web interface
+tests/           golden matching cases, adapters, end-to-end with fake services
+```
 
-See [PLAN.md](PLAN.md) for the roadmap.
+The roadmap is in [PLAN.md](PLAN.md).
 
-## License
+## Credits and license
 
-GPL-3.0-or-later. Reprise is not affiliated with Spotify, TIDAL or Qobuz.
+Reprise talks to the services through [Minim](https://github.com/bbye98/minim) by Benjamin Ye.
+
+Released under the [GPL-3.0](LICENSE) or later. Reprise is not affiliated with Spotify, TIDAL or Qobuz.

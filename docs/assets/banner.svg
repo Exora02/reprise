@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="280" viewBox="0 0 880 280" role="img" aria-label="Reprise: a repeat sign whose two dots are lit like visor eyes, next to a tracklist where each song is matched, missing or to check">
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+  </style>
+  <rect width="880" height="280" rx="6" fill="#0b0b0b"/>
+  <rect x=".5" y=".5" width="879" height="279" rx="6" fill="none" stroke="#262626"/>
+
+  <!-- mark: end-repeat sign, the dots blink like visor eyes -->
+  <g transform="translate(48 62) scale(3)">
+    <g fill="#ec8603">
+      <circle cx="4" cy="8.5" r="2.2"/><circle cx="4" cy="15.5" r="2.2"/>
+      <animate attributeName="opacity" values="1;1;0.15;1;1;0.15;1" keyTimes="0;0.86;0.88;0.9;0.93;0.95;1" dur="7s" repeatCount="indefinite"/>
+    </g>
+    <rect x="9" y="2" width="1.6" height="20" fill="#cfcfcf"/>
+    <rect x="13.5" y="2" width="5" height="20" fill="#cfcfcf"/>
+  </g>
+  <text x="128" y="116" class="sans" font-size="54" font-weight="600" letter-spacing="-1.5" fill="#ffffff">reprise</text>
+  <text x="48" y="178" class="sans" font-size="17" fill="#cfcfcf">Move playlists, albums and artists between</text>
+  <text x="48" y="202" class="sans" font-size="17" fill="#cfcfcf">Spotify, TIDAL and Qobuz. Locally, no limits.</text>
+  <text x="48" y="238" class="mono" fill="#6c6c6c">never the wrong song · always the best version</text>
+
+  <!-- tracklist -->
+  <g transform="translate(492 0)">
+    <text x="0" y="58" class="mono" fill="#6c6c6c">spotify to qobuz</text>
+    <text x="348" y="58" class="mono" fill="#6c6c6c" text-anchor="end">4 tracks</text>
+    <g stroke="#262626"><path d="M0 76H348M0 122H348M0 168H348M0 214H348M0 260H348"/></g>
+    <g class="mono" fill="#6c6c6c"><text x="0" y="104">01</text><text x="0" y="150">02</text><text x="0" y="196">03</text><text x="0" y="242">04</text></g>
+    <g class="sans" font-size="15" fill="#ffffff">
+      <text x="34" y="104">Bohemian Rhapsody</text><text x="34" y="150">Oiseau</text>
+      <text x="34" y="196">Midnight City</text><text x="34" y="242">Dancing Queen</text>
+    </g>
+    <g class="mono" text-anchor="end">
+      <text x="348" y="104" fill="#cfcfcf">✓ 24/192</text>
+      <text x="348" y="150" fill="#6c6c6c">× not on qobuz</text>
+      <text x="348" y="196" fill="#ec8603">? to check</text>
+      <text x="348" y="242" fill="#cfcfcf">✓ 24/96</text>
+    </g>
+  </g>
+</svg>

@@ -130,7 +130,7 @@ def test_full_flow(tmp_path, monkeypatch):
     images = {"https://img/big.jpg": b"\xff\xd8" + b"x" * 500, "https://img/small.jpg": b"\xff\xd8small"}
     monkeypatch.setattr("reprise.transfer.httpx.get", lambda url, **kw: type("R", (), {"content": images[url]}))
     store = Store(tmp_path / "t.db")
-    c = TestClient(build(store, {"src": Src, "dst": Dst}))
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
     assert c.post("/connect/src", data={"token": "ok"}).status_code == 200
     assert c.post("/connect/dst", data={"token": "ok"}).status_code == 200
     assert "Mix" in c.get("/playlists?src=src&dst=dst").text
@@ -176,7 +176,7 @@ def test_library_albums_and_artists(tmp_path):
     store = Store(tmp_path / "t.db")
     Src.lists = {LIKED: [T("src", "1", "Song", "A", "ISRC1")], ALBUMS: ["al1"], ARTISTS: ["src-A", "src-B"]}
     Dst.lists = {}
-    c = TestClient(build(store, {"src": Src, "dst": Dst}))
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
     c.post("/connect/src", data={"token": "ok"})
     c.post("/connect/dst", data={"token": "ok"})
     page = c.get("/playlists?src=src&dst=dst").text
@@ -198,3 +198,11 @@ def test_library_albums_and_artists(tmp_path):
     assert Dst.lists[ALBUMS] == ["d24"] and Dst.lists[ARTISTS] == ["dst-A", "dst-B"]
     assert [t.id for t in Dst.lists[LIKED]] == ["a24"]
     assert c.get("/jobs/3").status_code == 200 and c.get("/jobs/2/review").status_code == 200
+
+
+def test_other_websites_are_blocked(tmp_path):
+    c = TestClient(build(Store(tmp_path / "t.db"), {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
+    assert c.get("/").status_code == 200
+    assert c.post("/settings", data={}, headers={"origin": "https://evil.example"}).status_code == 403
+    assert c.post("/settings", data={}, headers={"origin": "http://127.0.0.1:8765"}).status_code == 200
+    assert c.get("/", headers={"host": "evil.example:8765"}).status_code == 403  # DNS rebinding
