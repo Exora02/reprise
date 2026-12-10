@@ -123,3 +123,77 @@ def test_parse_title():
     p = parse_title("Song (feat. B & C) - 2011 Remaster")
     assert p.core == "song" and p.tags == {"remaster"} and set(p.feats) == {"b", "c"}
     assert parse_title("Song (Interlude)").core == "song interlude"
+
+
+# Albums
+
+from moover.matcher import compare_album  # noqa: E402
+from moover.models import Album, Artist  # noqa: E402
+
+
+def A(title, *artists, id="a", **kw):
+    kw.setdefault("tracks", 12)
+    return Album(service="s", id=id, title=title, artists=tuple(artists) or ("Artist",), **kw)
+
+
+class AlbumCatalog:
+    def __init__(self, albums):
+        self.albums = albums
+
+    def by_upc(self, upc):
+        return [a for a in self.albums if a.upc == upc]
+
+    def search_albums(self, q):
+        return self.albums
+
+
+def test_album_upc_and_vetoes():
+    src = A("Discovery", "Daft Punk", upc="0724384960650")
+    assert compare_album(src, A("Discovery", "Daft Punk", upc="724384960650"), Prefs()).score == 0.99
+    assert compare_album(src, A("Alive 2007", "Daft Punk"), Prefs()).score == 0
+    assert compare_album(src, A("Discovery (Live)", "Daft Punk"), Prefs()).score == 0
+    assert compare_album(src, A("Discovery", "Daft Punk", tracks=4), Prefs()).score == 0
+    assert compare_album(src, A("Discovery", "Daft Punk Tribute Band"), Prefs()).score == 0
+
+
+def test_album_edition_preference():
+    src = A("Random Access Memories", "Daft Punk", tracks=13)
+    std = A("Random Access Memories", "Daft Punk", id="std", tracks=13, bit_depth=16)
+    dlx = A("Random Access Memories (10th Anniversary Edition)", "Daft Punk", id="dlx", tracks=22, bit_depth=24)
+    assert find(src, AlbumCatalog([dlx, std]), Prefs()).best.id == "std"  # same edition as the source
+    m = find(src, AlbumCatalog([dlx, std]), Prefs(edition="deluxe"))
+    assert m.status == "matched" and m.best.id == "dlx"
+
+
+# Artists
+
+
+class ArtistCatalog:
+    def __init__(self, artists, albums):
+        self.artists, self.albums = artists, albums
+
+    def search_artists(self, q):
+        return self.artists
+
+    def artist_albums(self, artist_id):
+        return self.albums.get(artist_id, [])
+
+
+def R(name, id):
+    return Artist(service="s", id=id, title=name)
+
+
+def test_artist_needs_same_name_and_catalog_evidence():
+    src_cat = ArtistCatalog([], {"src": ["Oiseau", "Nuit", "Minuit", "Ciel"]})
+    dst = ArtistCatalog([R("Django Santana", "x"), R("Django", "other"), R("Django", "real")],
+                        {"real": ["Nuit", "Minuit (Deluxe)"], "other": ["Something Else"]})
+    m = find(R("Django", "src"), dst, Prefs(), src_catalog=src_cat)
+    assert m.status == "matched" and m.best.id == "real"
+    assert {c.item.id: c.score for c in m.candidates}["x"] == 0
+
+
+def test_artist_without_evidence_is_asked_and_known_mapping_wins():
+    src_cat = ArtistCatalog([], {"src": ["A", "B"]})
+    dst = ArtistCatalog([R("The Band", "1")], {"1": ["Z"]})
+    assert find(R("Band", "src"), dst, Prefs(), src_catalog=src_cat).status == "review"
+    assert find(R("Band", "src"), dst, Prefs(), src_catalog=src_cat, known_artist="1").status == "matched"

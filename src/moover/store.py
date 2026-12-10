@@ -9,7 +9,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .models import Candidate, Match, Prefs, Track
+from .models import Candidate, Item, Match, Prefs, item_from_dict
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS matches (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (src_service, src_id, dst_service)
 );
+-- Artist ids learned from matched tracks and albums: the strongest evidence for artist matching.
+CREATE TABLE IF NOT EXISTS artist_map (
+  src_service TEXT NOT NULL, src_id TEXT NOT NULL, dst_service TEXT NOT NULL, dst_id TEXT NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (src_service, src_id, dst_service, dst_id)
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -48,11 +54,23 @@ def _now() -> str:
 
 
 def _dump_candidates(cands: list[Candidate]) -> str:
-    return json.dumps([{"track": c.track.to_dict(), "score": c.score, "reasons": c.reasons} for c in cands])
+    return json.dumps([{"item": c.item.to_dict(), "score": c.score, "reasons": c.reasons} for c in cands])
 
 
 def load_candidates(raw: str) -> list[Candidate]:
-    return [Candidate(Track.from_dict(c["track"]), c["score"], c["reasons"]) for c in json.loads(raw)]
+    return [Candidate(item_from_dict(c["item"]), c["score"], c["reasons"]) for c in json.loads(raw)]
+
+
+def _dump(item: Item | None) -> str | None:
+    return json.dumps(item.to_dict()) if item else None
+
+
+def _load(raw: str | None) -> Item | None:
+    return item_from_dict(json.loads(raw)) if raw else None
+
+
+def _key(src: Item) -> str:
+    return f"{src.kind}:{src.id}"
 
 
 class Store:
@@ -63,14 +81,19 @@ class Store:
         self.db.executescript(_SCHEMA)
         self.lock = threading.Lock()
 
-    def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
+    def _exec(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+        # Rows are fetched inside the lock: the connection is shared with the background worker.
         with self.lock, self.db:
-            return self.db.execute(sql, args)
+            return self.db.execute(sql, args).fetchall()
+
+    def _one(self, sql: str, args: tuple = ()) -> sqlite3.Row | None:
+        rows = self._exec(sql, args)
+        return rows[0] if rows else None
 
     # settings
 
     def get_setting(self, key: str, default=None):
-        row = self._exec("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        row = self._one("SELECT value FROM settings WHERE key = ?", (key,))
         return json.loads(row["value"]) if row else default
 
     def set_setting(self, key: str, value) -> None:
@@ -86,19 +109,18 @@ class Store:
 
     def create_job(self, src: str, src_playlist: str, name: str, dst: str) -> int:
         # Re-running a playlist that was already transferred updates the same target playlist.
-        prev = self._exec(
+        prev = self._one(
             "SELECT dst_playlist FROM jobs WHERE src = ? AND src_playlist = ? AND dst = ? AND dst_playlist IS NOT NULL "
-            "AND state = 'applied' ORDER BY id DESC LIMIT 1", (src, src_playlist, dst)).fetchone()
-        cur = self._exec(
-            "INSERT INTO jobs (src, src_playlist, name, dst, dst_playlist, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (src, src_playlist, name, dst, prev["dst_playlist"] if prev else None, _now()))
-        return cur.lastrowid
+            "AND state = 'applied' ORDER BY id DESC LIMIT 1", (src, src_playlist, dst))
+        return self._one(
+            "INSERT INTO jobs (src, src_playlist, name, dst, dst_playlist, created_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "RETURNING id", (src, src_playlist, name, dst, prev["dst_playlist"] if prev else None, _now()))["id"]
 
     def job(self, job_id: int) -> sqlite3.Row | None:
-        return self._exec("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return self._one("SELECT * FROM jobs WHERE id = ?", (job_id,))
 
     def jobs(self) -> list[sqlite3.Row]:
-        return self._exec("SELECT * FROM jobs ORDER BY id DESC").fetchall()
+        return self._exec("SELECT * FROM jobs ORDER BY id DESC")
 
     def update_job(self, job_id: int, **fields) -> None:
         cols = ", ".join(f"{k} = ?" for k in fields)
@@ -109,20 +131,18 @@ class Store:
 
     # items
 
-    def put_item(self, job_id: int, pos: int, src: Track, m: Match, decided_by: str) -> None:
+    def put_item(self, job_id: int, pos: int, src: Item, m: Match, decided_by: str) -> None:
         self._exec(
             "INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (job_id, pos, json.dumps(src.to_dict()), m.status,
-             json.dumps(m.best.to_dict()) if m.best else None, _dump_candidates(m.candidates), decided_by))
+            (job_id, pos, _dump(src), m.status, _dump(m.best), _dump_candidates(m.candidates), decided_by))
 
     def items(self, job_id: int, status: str | None = None) -> list[dict]:
         sql, args = "SELECT * FROM items WHERE job_id = ?", [job_id]
         if status:
             sql, args = sql + " AND status = ?", args + [status]
-        rows = self._exec(sql + " ORDER BY pos", tuple(args)).fetchall()
+        rows = self._exec(sql + " ORDER BY pos", tuple(args))
         return [
-            {"pos": r["pos"], "src": Track.from_dict(json.loads(r["src"])), "status": r["status"],
-             "best": Track.from_dict(json.loads(r["best"])) if r["best"] else None,
+            {"pos": r["pos"], "src": _load(r["src"]), "status": r["status"], "best": _load(r["best"]),
              "candidates": load_candidates(r["candidates"]), "decided_by": r["decided_by"]}
             for r in rows
         ]
@@ -133,16 +153,27 @@ class Store:
 
     # remembered matches
 
-    def remembered(self, src: Track, dst: str) -> tuple[Match, str] | None:
-        r = self._exec("SELECT * FROM matches WHERE src_service = ? AND src_id = ? AND dst_service = ?",
-                       (src.service, src.id, dst)).fetchone()
+    def remembered(self, src: Item, dst: str) -> tuple[Match, str] | None:
+        r = self._one("SELECT * FROM matches WHERE src_service = ? AND src_id = ? AND dst_service = ?",
+                      (src.service, _key(src), dst))
         if not r:
             return None
-        best = Track.from_dict(json.loads(r["best"])) if r["best"] else None
-        return Match(r["status"], best, load_candidates(r["candidates"])), r["decided_by"]
+        return Match(r["status"], _load(r["best"]), load_candidates(r["candidates"])), r["decided_by"]
 
-    def remember(self, src: Track, dst: str, m: Match, decided_by: str) -> None:
+    def remember(self, src: Item, dst: str, m: Match, decided_by: str) -> None:
         self._exec(
             "INSERT OR REPLACE INTO matches VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (src.service, src.id, dst, m.status, json.dumps(m.best.to_dict()) if m.best else None,
-             _dump_candidates(m.candidates), decided_by, _now()))
+            (src.service, _key(src), dst, m.status, _dump(m.best), _dump_candidates(m.candidates), decided_by,
+             _now()))
+
+    # learned artist ids
+
+    def learn_artist(self, src_service: str, src_id: str, dst_service: str, dst_id: str) -> None:
+        self._exec(
+            "INSERT INTO artist_map VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET seen = seen + 1",
+            (src_service, src_id, dst_service, dst_id))
+
+    def known_artist(self, src_service: str, src_id: str, dst_service: str) -> str | None:
+        r = self._one("SELECT dst_id FROM artist_map WHERE src_service = ? AND src_id = ? AND dst_service = ? "
+                       "ORDER BY seen DESC LIMIT 1", (src_service, src_id, dst_service))
+        return r["dst_id"] if r else None

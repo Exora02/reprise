@@ -1,6 +1,6 @@
 # moover
 
-Move your playlists and liked songs between **Spotify**, **TIDAL** and **Qobuz**, locally, with no track limits and no account on a third-party server.
+Move your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL** and **Qobuz**, locally, with no track limits and no account on a third-party server.
 
 moover is built around two rules:
 
@@ -26,10 +26,18 @@ For each source track:
 
 Your review answers are stored and reused: moover never asks the same question twice.
 
+**Albums** follow the same idea: UPC barcode first, then title + artist + track count. A live album, a tribute, or an album with a very different track list is refused. Deluxe and standard editions are told apart; you choose whether to keep the same edition, or prefer deluxe or standard.
+
+**Artists** are never matched by name alone. Many artists share a name, so moover needs evidence:
+- the artist appeared on songs you already transferred (strongest: transfer songs first), or
+- enough of the artist's albums exist on both sides.
+
+Same name without evidence goes to review, with a few albums of each candidate shown so you can tell them apart.
+
 ## Features
 
 - Local web UI (binds to 127.0.0.1 only)
-- Playlists and liked songs, in order
+- Playlists and liked songs (in order), saved albums, followed artists
 - Dry run first: nothing is written until you press Apply
 - Review screen for uncertain matches, with links to listen to each candidate
 - Sync again: re-running a transferred playlist only adds the new tracks
@@ -37,6 +45,8 @@ Your review answers are stored and reused: moover never asks the same question t
 - Undo: deletes the playlist moover created (never touches others)
 - CSV report of every track, with the reason when a match was refused
 - Duplicate removal (optional)
+- Gentle on the services: requests are paced per service so rate limits are rarely hit; on a 429 moover waits as asked, halves its pace and recovers slowly
+- Dark theme by default, light theme one tap away, built for phone screens too
 
 ## Install
 

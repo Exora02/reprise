@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import re
 
-from ..models import LIKED, Playlist, Track
+from ..models import LIKED, Album, Artist, Playlist, Track
+from ._http import pace
 
 REDIRECT_URI = "http://127.0.0.1:8766/callback"
 _BATCH = 20
@@ -16,38 +17,85 @@ def _duration(s: str | None) -> float | None:
     return int(h or 0) * 3600 + int(mi or 0) * 60 + float(sec or 0)
 
 
+def _quality(tags: set[str]) -> dict:
+    hires, lossless = "HIRES_LOSSLESS" in tags, "LOSSLESS" in tags
+    return {
+        "bit_depth": 24 if hires else 16 if lossless else None,
+        "sample_rate": None if hires else 44.1 if lossless else None,  # TIDAL does not expose the hi-res rate
+        "atmos": "DOLBY_ATMOS" in tags,
+    }
+
+
+class _Doc:
+    """A JSON:API document: primary data plus included resources."""
+
+    def __init__(self, resp: dict):
+        data = resp.get("data") or []
+        self.data = data if isinstance(data, list) else [data]
+        self.inc = {(i["type"], i["id"]): i.get("attributes", {}) for i in resp.get("included", [])}
+
+    def related(self, d: dict, rel: str) -> list[tuple[str, dict]]:
+        return [(r["id"], self.inc.get((rel, r["id"]), {}))
+                for r in d.get("relationships", {}).get(rel, {}).get("data", [])]
+
+    def artists(self, d: dict) -> dict:
+        arts = [(i, a["name"]) for i, a in self.related(d, "artists") if a.get("name")]
+        return {"artists": tuple(n for _, n in arts), "artist_ids": tuple(i for i, _ in arts)}
+
+    def of_type(self, kind: str) -> list[dict]:
+        return [d for d in self.data if d.get("type") == kind]
+
+
 def parse_tracks(resp: dict) -> list[Track]:
-    """Parse a JSON:API tracks document (data + included artists/albums)."""
-    data = resp.get("data") or []
-    data = data if isinstance(data, list) else [data]
-    inc = {(i["type"], i["id"]): i.get("attributes", {}) for i in resp.get("included", [])}
-    out = []
-    for d in data:
-        if d.get("type") != "tracks":
-            continue
-        a, rel = d.get("attributes", {}), d.get("relationships", {})
-        artists = [inc.get(("artists", r["id"]), {}).get("name") for r in rel.get("artists", {}).get("data", [])]
-        albums = [inc.get(("albums", r["id"]), {}) for r in rel.get("albums", {}).get("data", [])]
-        album = albums[0] if albums else {}
-        tags = set(a.get("mediaTags", []))
-        hires, lossless = "HIRES_LOSSLESS" in tags, "LOSSLESS" in tags
+    doc, out = _Doc(resp), []
+    for d in doc.of_type("tracks"):
+        a = d.get("attributes", {})
+        albums = doc.related(d, "albums")
+        album = albums[0][1] if albums else {}
         out.append(Track(
-            service="tidal",
-            id=str(d["id"]),
-            title=a.get("title", ""),
-            artists=tuple(n for n in artists if n),
+            service="tidal", id=str(d["id"]), title=a.get("title", ""), **doc.artists(d),
             album=album.get("title", ""),
             duration=_duration(a.get("duration")),
             isrc=a.get("isrc"),
             explicit=a.get("explicit"),
             version=a.get("version") or "",
             album_type=(album.get("type") or "").lower(),
-            bit_depth=24 if hires else 16 if lossless else None,
-            sample_rate=None if hires else 44.1 if lossless else None,  # TIDAL does not expose the hi-res rate
-            atmos="DOLBY_ATMOS" in tags,
             available="STREAM" in a.get("availability", ["STREAM"]),
             url=f"https://tidal.com/browse/track/{d['id']}",
+            **_quality(set(a.get("mediaTags", []))),
         ))
+    return out
+
+
+def parse_albums(resp: dict) -> list[Album]:
+    doc, out = _Doc(resp), []
+    for d in doc.of_type("albums"):
+        a = d.get("attributes", {})
+        year = (a.get("releaseDate") or "")[:4]
+        out.append(Album(
+            service="tidal", id=str(d["id"]), title=a.get("title", ""), **doc.artists(d),
+            upc=a.get("barcodeId"),
+            tracks=a.get("numberOfItems"),
+            year=int(year) if year.isdigit() else None,
+            version=a.get("version") or "",
+            album_type=(a.get("type") or "").lower(),
+            explicit=a.get("explicit"),
+            available="STREAM" in a.get("availability", ["STREAM"]),
+            url=f"https://tidal.com/browse/album/{d['id']}",
+            **_quality(set(a.get("mediaTags", []))),
+        ))
+    return out
+
+
+def parse_artists(resp: dict) -> list[Artist]:
+    """Artists from primary data or, for relationship listings, from included resources."""
+    doc = _Doc(resp)
+    out = []
+    for d in doc.of_type("artists"):
+        name = d.get("attributes", {}).get("name") or doc.inc.get(("artists", d["id"]), {}).get("name")
+        if name:
+            out.append(Artist(service="tidal", id=str(d["id"]), title=name,
+                              url=f"https://tidal.com/browse/artist/{d['id']}"))
     return out
 
 
@@ -60,6 +108,7 @@ class Tidal:
     fields = [("client_id", "Client ID", "text"), ("client_secret", "Client secret", "password")]
     help = (f"Create an app at developer.tidal.com/dashboard, add the redirect URI {REDIRECT_URI}, "
             "enable the playlists, collection, search and user scopes, and paste its credentials.")
+    rate = 3.0
 
     def __init__(self, client_id: str, client_secret: str = ""):
         from minim.api import tidal
@@ -71,8 +120,10 @@ class Tidal:
             scopes=cls.resolve_scopes(["playlists", "collection", "search", "user"]),
             redirect_handler="http.server", open_browser=True,
         )
+        pace(self.c, self.rate)
 
-    def _all(self, fn, *args, **kw) -> tuple[list[dict], list[dict]]:
+    def _all(self, fn, *args, **kw) -> dict:
+        """Follow cursors; returns one merged JSON:API document."""
         data, included, cursor = [], [], None
         while True:
             resp = fn(*args, cursor=cursor, **kw)
@@ -80,49 +131,89 @@ class Tidal:
             included += resp.get("included", [])
             cursor = _next(resp)
             if not cursor:
-                return data, included
+                return {"data": data, "included": included}
 
-    def _hydrate(self, ids: list[str]) -> list[Track]:
-        found: dict[str, Track] = {}
+    @staticmethod
+    def _ids(doc: dict, kind: str) -> list[str]:
+        return [str(d["id"]) for d in doc.get("data", []) if d.get("type") == kind]
+
+    def _hydrate(self, ids: list[str], fn, parse, expand: list[str]) -> list:
+        """Full objects for ids, in the same order, fetched in batches."""
+        found: dict = {}
         for k in range(0, len(ids), _BATCH):
-            resp = self.c.tracks.get_tracks(ids[k:k + _BATCH], expand=["albums", "artists"])
-            found.update((t.id, t) for t in parse_tracks(resp))
+            found.update((x.id, x) for x in parse(fn(ids[k:k + _BATCH], expand=expand)))
         return [found[i] for i in ids if i in found]
 
+    def _tracks(self, ids: list[str]) -> list[Track]:
+        return self._hydrate(ids, self.c.tracks.get_tracks, parse_tracks, ["albums", "artists"])
+
+    def _albums(self, ids: list[str]) -> list[Album]:
+        return self._hydrate(ids, self.c.albums.get_albums, parse_albums, ["artists"])
+
+    # Library
+
     def playlists(self) -> list[Playlist]:
-        data, included = self._all(self.c.users.get_user_followed_playlists, include_metadata=True)
-        attrs = {i["id"]: i.get("attributes", {}) for i in included if i.get("type") == "playlists"}
-        pls = [Playlist(LIKED, "My Tracks")]
-        for d in data:
-            if d.get("type") == "playlists":
-                a = attrs.get(d["id"], d.get("attributes", {}))
-                pls.append(Playlist(d["id"], a.get("name", d["id"]), a.get("numberOfItems")))
-        return pls
+        doc = self._all(self.c.users.get_user_followed_playlists, include_metadata=True)
+        attrs = {i["id"]: i.get("attributes", {}) for i in doc["included"] if i.get("type") == "playlists"}
+        return [Playlist(d["id"], a.get("name", d["id"]), a.get("numberOfItems"))
+                for d in doc["data"] if d.get("type") == "playlists"
+                for a in [attrs.get(d["id"], d.get("attributes", {}))]]
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
         if playlist_id == LIKED:
-            data, _ = self._all(self.c.users.get_user_saved_tracks)
+            doc = self._all(self.c.users.get_user_saved_tracks)
         else:
-            data, _ = self._all(self.c.playlists.get_playlist_items, playlist_id)
-        return self._hydrate([str(d["id"]) for d in data if d.get("type") == "tracks"])
+            doc = self._all(self.c.playlists.get_playlist_items, playlist_id)
+        return self._tracks(self._ids(doc, "tracks"))
+
+    def saved_albums(self) -> list[Album]:
+        return self._albums(self._ids(self._all(self.c.users.get_user_saved_albums), "albums"))
+
+    def followed_artists(self) -> list[Artist]:
+        return parse_artists(self._all(self.c.users.get_user_followed_artists, include_metadata=True))
+
+    # Catalog
 
     def by_isrc(self, isrc: str) -> list[Track]:
         return parse_tracks(self.c.tracks.get_tracks(isrcs=isrc, expand=["albums", "artists"]))
 
     def search(self, query: str) -> list[Track]:
-        resp = self.c.search.search_tracks(query)
-        return self._hydrate([str(d["id"]) for d in resp.get("data", []) if d.get("type") == "tracks"][:10])
+        return self._tracks(self._ids(self.c.search.search_tracks(query), "tracks")[:10])
+
+    def by_upc(self, upc: str) -> list[Album]:
+        codes = list(dict.fromkeys([upc, upc.lstrip("0"), upc.zfill(13)]))
+        return parse_albums(self.c.albums.get_albums(barcodes=codes, expand=["artists"]))
+
+    def search_albums(self, query: str) -> list[Album]:
+        return self._albums(self._ids(self.c.search.search_albums(query), "albums")[:10])
+
+    def search_artists(self, query: str) -> list[Artist]:
+        return parse_artists(self.c.search.search_artists(query, include_metadata=True))[:10]
+
+    def artist_albums(self, artist_id: str) -> list[str]:
+        doc = _Doc(self.c.artists.get_artist_albums(artist_id, include_metadata=True))
+        return [a.get("title", "") for (kind, _), a in doc.inc.items() if kind == "albums"]
+
+    # Writes
 
     def create_playlist(self, name: str, description: str) -> str:
         return self.c.playlists.create_playlist(name, description=description, public=False)["data"]["id"]
 
+    def _chunks(self, fn, ids: list) -> None:
+        for k in range(0, len(ids), _BATCH):
+            fn(ids[k:k + _BATCH])
+
     def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
-        for k in range(0, len(track_ids), _BATCH):
-            chunk = track_ids[k:k + _BATCH]
-            if playlist_id == LIKED:
-                self.c.users.save_tracks(chunk)
-            else:
-                self.c.playlists.add_playlist_items(playlist_id, [(i, "tracks") for i in chunk])
+        if playlist_id == LIKED:
+            return self._chunks(self.c.users.save_tracks, track_ids)
+        self._chunks(lambda c: self.c.playlists.add_playlist_items(playlist_id, [(i, "tracks") for i in c]),
+                     track_ids)
+
+    def save_albums(self, ids: list[str]) -> None:
+        self._chunks(self.c.users.save_albums, ids)
+
+    def follow_artists(self, ids: list[str]) -> None:
+        self._chunks(self.c.users.follow_artists, ids)
 
     def delete_playlist(self, playlist_id: str) -> None:
         self.c.playlists.delete_playlist(playlist_id)

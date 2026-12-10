@@ -101,12 +101,12 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
             app.client(dst)
         except Exception as e:
             return page(request, "error.html", message=f"{type(e).__name__}: {e}")
-        return page(request, "playlists.html", src=src, dst=dst, playlists=pls)
+        return page(request, "playlists.html", src=src, dst=dst, playlists=pls, library=transfer.LIBRARY)
 
     async def create_jobs(request: Request):
         form = await request.form()
         src, dst = form["src"], form["dst"]
-        names = {pid: form.get(f"name_{pid}", pid) for pid in form.getlist("playlist")}
+        names = {pid: transfer.LIBRARY.get(pid) or form.get(f"name_{pid}", pid) for pid in form.getlist("playlist")}
         last = None
         for pid, name in names.items():
             last = st.create_job(src, pid, name, dst)
@@ -143,7 +143,7 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
         dst = lambda: app.client(j["dst"])  # noqa: E731
         fn = {
             "apply": lambda: transfer.apply(st, job_id, dst()),
-            "recheck": lambda: transfer.recheck(st, job_id, dst()),
+            "recheck": lambda: transfer.recheck(st, job_id, app.client(j["src"]), dst()),
             "replan": lambda: transfer.plan(st, job_id, app.client(j["src"]), dst()),
             "undo": lambda: transfer.undo(st, job_id, dst()),
         }[what]
@@ -158,14 +158,13 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
     async def settings(request: Request):
         if request.method == "POST":
             form = await request.form()
-            prefs = {}
+            prefs = asdict(st.prefs())
             for f in fields(Prefs):
                 if f.type == "bool":
                     prefs[f.name] = f.name in form
-                elif f.type == "float":
-                    prefs[f.name] = min(1.0, max(0.0, float(form[f.name])))
-                else:
-                    prefs[f.name] = form[f.name]
+                elif f.name in form:
+                    value = form[f.name]
+                    prefs[f.name] = min(1.0, max(0.0, float(value))) if f.type == "float" else value
             st.set_setting("prefs", prefs)
             return back("/settings?saved=1")
         return page(request, "settings.html", prefs=asdict(st.prefs()), saved="saved" in request.query_params)

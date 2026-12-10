@@ -43,8 +43,10 @@ _TAG_RULES: list[tuple[str, re.Pattern]] = [
         ("edit", r"\b(radio|single|clean|short)\b.*\b(edit|version|mix)\b|\bedit\b"),
         ("extended", r"\bextended\b|\b12 (inch|mix|version)\b"),
         ("mono", r"\bmono\b"),
+        ("deluxe", r"\b(deluxe|expanded|anniversary|special|collectors?|bonus tracks?|complete) (edition|version)\b"
+                   r"|\bdeluxe\b|\bexpanded\b|\b\d+(th|st|nd|rd) anniversary\b"),
         ("ignore", r"\boriginal (mix|version)\b|\balbum version\b|\bexplicit\b|\bclean\b"
-                   r"|\bbonus( track)?\b|\bdeluxe\b|\bfrom\b|\bsoundtrack\b|\bstereo\b|\bversion\b"),
+                   r"|\bbonus( track)?\b|\bfrom\b|\bsoundtrack\b|\bstereo\b|\bversion\b"),
     ]
 ]
 _FEAT = re.compile(r"^(feat|ft|featuring|with)\b\s*(.*)$")

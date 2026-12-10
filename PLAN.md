@@ -12,12 +12,13 @@
 
 ## M2: library objects
 
-- [ ] Saved albums: UPC lookup, then title + artist + track count; edition preference (standard or deluxe)
-- [ ] Followed artists: disambiguate same-name artists by catalog overlap (learned from ISRC matches), never by name alone
-- [ ] Artist ID mapping cache learned from matched tracks
+- [x] Saved albums: UPC lookup, then title + artist + track count; edition preference (same, deluxe, standard)
+- [x] Followed artists: same name required, then evidence (artist ids learned from matched songs and albums, or album overlap); otherwise review with album samples
+- [x] Request pacing per service with Retry-After, multiplicative slow down and additive recovery
+- [x] Dark theme from the project palette, phone-first layout
 - [ ] Playlist description and cover image
-- [ ] Live test pass on real accounts for each service pair; fix adapter edge cases (pagination limits, rate limits, batch sizes)
-- [ ] Retry with backoff on 429 / 5xx
+- [ ] Live test pass on real accounts for each service pair; fix adapter edge cases (pagination limits, batch sizes, real rate ceilings)
+- [ ] Undo for library transfers (remove only the albums/artists/songs moover added)
 
 ## M3: smarter matching
 

@@ -39,3 +39,28 @@ def test_qobuz():
                "parental_warning": True, "maximum_bit_depth": 24, "maximum_sampling_rate": 192.0,
                "performer": {"name": "A"}, "album": {"title": "Alb", "release_type": "album"}})
     assert (t.id, t.artists, t.quality_label, t.explicit, t.album_type) == ("5", ("A",), "24/192", True, "album")
+
+
+def test_albums_and_artists():
+    from moover.providers import qobuz as q
+    from moover.providers import spotify as s
+    from moover.providers import tidal as t
+
+    a = s.parse_album({"id": "1", "name": "Alb", "artists": [{"id": "x", "name": "A"}], "total_tracks": 10,
+                       "release_date": "2001-03-12", "external_ids": {"upc": "123"}, "album_type": "album"})
+    assert (a.upc, a.tracks, a.year, a.artist_ids) == ("123", 10, 2001, ("x",))
+    doc = {"data": [{"id": "7", "type": "albums",
+                     "attributes": {"title": "Alb", "barcodeId": "0123", "numberOfItems": 10,
+                                    "releaseDate": "2001-03-12", "mediaTags": ["LOSSLESS"]},
+                     "relationships": {"artists": {"data": [{"id": "9", "type": "artists"}]}}}],
+           "included": [{"id": "9", "type": "artists", "attributes": {"name": "A"}}]}
+    (b,) = t.parse_albums(doc)
+    assert (b.upc, b.tracks, b.year, b.artists, b.artist_ids, b.quality_label) == ("0123", 10, 2001, ("A",), ("9",),
+                                                                                   "16/44.1")
+    rel = {"data": [{"id": "9", "type": "artists"}], "included": [{"id": "9", "type": "artists",
+                                                                   "attributes": {"name": "A"}}]}
+    assert [x.title for x in t.parse_artists(rel)] == ["A"]
+    c = q.parse_album({"id": "z", "title": "Alb", "upc": "0123", "tracks_count": 10, "artist": {"id": 3, "name": "A"},
+                       "release_date_original": "2001-03-12", "maximum_bit_depth": 24, "maximum_sampling_rate": 96})
+    assert (c.year, c.artist_ids, c.quality_label) == (2001, ("3",), "24/96")
+    assert q.parse_artist({"id": 3, "name": {"display": "A"}}).title == "A"

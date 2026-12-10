@@ -1,8 +1,18 @@
 from __future__ import annotations
 
-from ..models import LIKED, Playlist, Track
+from ..models import LIKED, Album, Artist, Playlist, Track
+from ._http import pace
 
 REDIRECT_URI = "http://127.0.0.1:8766/callback"
+
+
+def _artists(obj: dict) -> dict:
+    arts = obj.get("artists") or []
+    return {"artists": tuple(a["name"] for a in arts), "artist_ids": tuple(a.get("id") or "" for a in arts)}
+
+
+def _url(obj: dict, kind: str) -> str:
+    return (obj.get("external_urls") or {}).get("spotify") or f"https://open.spotify.com/{kind}/{obj['id']}"
 
 
 def parse_track(t: dict) -> Track | None:
@@ -10,18 +20,34 @@ def parse_track(t: dict) -> Track | None:
         return None
     album = t.get("album") or {}
     return Track(
-        service="spotify",
-        id=t["id"],
-        title=t["name"],
-        artists=tuple(a["name"] for a in t.get("artists", [])),
+        service="spotify", id=t["id"], title=t["name"], **_artists(t),
         album=album.get("name", ""),
         duration=t["duration_ms"] / 1000 if t.get("duration_ms") else None,
         isrc=(t.get("external_ids") or {}).get("isrc"),
         explicit=t.get("explicit"),
         album_type=(album.get("album_type") or "").lower(),
         available=t.get("is_playable", True) is not False,
-        url=(t.get("external_urls") or {}).get("spotify", f"https://open.spotify.com/track/{t['id']}"),
+        url=_url(t, "track"),
     )
+
+
+def parse_album(a: dict) -> Album | None:
+    if not a or not a.get("id"):
+        return None
+    return Album(
+        service="spotify", id=a["id"], title=a["name"], **_artists(a),
+        upc=(a.get("external_ids") or {}).get("upc"),
+        tracks=a.get("total_tracks"),
+        year=int(a["release_date"][:4]) if (a.get("release_date") or "")[:4].isdigit() else None,
+        album_type=(a.get("album_type") or "").lower(),
+        url=_url(a, "album"),
+    )
+
+
+def parse_artist(a: dict) -> Artist | None:
+    if not a or not a.get("id"):
+        return None
+    return Artist(service="spotify", id=a["id"], title=a["name"], url=_url(a, "artist"))
 
 
 def _item_track(item: dict) -> dict | None:
@@ -29,11 +55,16 @@ def _item_track(item: dict) -> dict | None:
     return item.get("item") or item.get("track")
 
 
+def _some(items) -> list:
+    return [x for x in items if x]
+
+
 class Spotify:
     name, label = "spotify", "Spotify"
     fields = [("client_id", "Client ID", "text")]
     help = (f"Create an app at developer.spotify.com/dashboard (Web API), add the redirect URI "
             f"{REDIRECT_URI}, and paste its Client ID. Development Mode needs a Premium owner and allows 5 users.")
+    rate = 3.0  # requests per second; Spotify uses a rolling 30-second window
 
     def __init__(self, client_id: str):
         from minim.api import spotify
@@ -43,6 +74,7 @@ class Spotify:
             scopes=spotify.SpotifyWebAPIClient.resolve_scopes(["playlists", "library", "follow"]),
             redirect_handler="http.server", open_browser=True,
         )
+        pace(self.c, self.rate)
 
     def _pages(self, fn, *args, **kw) -> list[dict]:
         out, offset = [], 0
@@ -53,42 +85,82 @@ class Spotify:
             if not page.get("next"):
                 return out
 
+    # Library
+
     def playlists(self) -> list[Playlist]:
-        pls = [Playlist(LIKED, "Liked Songs")]
-        for p in self._pages(self.c.users.get_my_playlists):
-            n = (p.get("items") or p.get("tracks") or {}).get("total")
-            pls.append(Playlist(p["id"], p["name"], n))
-        return pls
+        return [Playlist(p["id"], p["name"], (p.get("items") or p.get("tracks") or {}).get("total"))
+                for p in self._pages(self.c.users.get_my_playlists)]
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
         if playlist_id == LIKED:
             items = self._pages(self.c.users.get_my_saved_tracks)
         else:
             items = self._pages(self.c.playlists.get_playlist_items, playlist_id)
-        return [t for t in (parse_track(_item_track(i)) for i in items) if t]
+        return _some(parse_track(_item_track(i)) for i in items)
 
-    def _search(self, q: str) -> list[Track]:
-        res = self.c.search.search(q, "track", limit=10)
-        return [t for t in map(parse_track, res.get("tracks", {}).get("items", [])) if t]
+    def saved_albums(self) -> list[Album]:
+        return _some(parse_album(i.get("album")) for i in self._pages(self.c.users.get_my_saved_albums))
+
+    def followed_artists(self) -> list[Artist]:
+        out, cursor = [], None
+        while True:
+            page = self.c.users.get_my_followed_artists(limit=50, cursor=cursor).get("artists", {})
+            out += _some(map(parse_artist, page.get("items", [])))
+            cursor = (page.get("cursors") or {}).get("after")
+            if not page.get("next") or not cursor:
+                return out
+
+    # Catalog
+
+    def _search(self, q: str, kind: str) -> list[dict]:
+        return self.c.search.search(q, kind, limit=10).get(f"{kind}s", {}).get("items", [])
 
     def by_isrc(self, isrc: str) -> list[Track]:
-        return [t for t in self._search(f"isrc:{isrc}") if t.isrc and t.isrc.upper() == isrc.upper()]
+        found = _some(map(parse_track, self._search(f"isrc:{isrc}", "track")))
+        return [t for t in found if t.isrc and t.isrc.upper() == isrc.upper()]
 
     def search(self, query: str) -> list[Track]:
-        return self._search(query)
+        return _some(map(parse_track, self._search(query, "track")))
+
+    def by_upc(self, upc: str) -> list[Album]:
+        ids = [a["id"] for a in self._search(f"upc:{upc}", "album")][:20]
+        if not ids:
+            return []
+        full = _some(map(parse_album, self.c.albums.get_albums(ids).get("albums", [])))
+        return [a for a in full if (a.upc or "").lstrip("0") == upc.lstrip("0")]
+
+    def search_albums(self, query: str) -> list[Album]:
+        return _some(map(parse_album, self._search(query, "album")))
+
+    def search_artists(self, query: str) -> list[Artist]:
+        return _some(map(parse_artist, self._search(query, "artist")))
+
+    def artist_albums(self, artist_id: str) -> list[str]:
+        return [a["name"] for a in self.c.artists.get_artist_albums(artist_id, limit=50).get("items", [])]
+
+    # Writes
 
     def create_playlist(self, name: str, description: str) -> str:
         return self.c.playlists.create_playlist(name, description=description, public=False)["id"]
 
+    def _save(self, kind: str, ids: list[str]) -> None:
+        uris = [f"spotify:{kind}:{i}" for i in ids]
+        for k in range(0, len(uris), 40):
+            self.c.users.save_items(uris[k:k + 40])
+
     def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
+        if playlist_id == LIKED:
+            return self._save("track", track_ids)
         uris = [f"spotify:track:{i}" for i in track_ids]
-        size = 40 if playlist_id == LIKED else 100
-        for k in range(0, len(uris), size):
-            chunk = uris[k:k + size]
-            if playlist_id == LIKED:
-                self.c.users.save_items(chunk)
-            else:
-                self.c.playlists.add_playlist_items(playlist_id, chunk)
+        for k in range(0, len(uris), 100):
+            self.c.playlists.add_playlist_items(playlist_id, uris[k:k + 100])
+
+    def save_albums(self, ids: list[str]) -> None:
+        self._save("album", ids)
+
+    def follow_artists(self, ids: list[str]) -> None:
+        self._save("artist", ids)
 
     def delete_playlist(self, playlist_id: str) -> None:
         self.c.playlists.unfollow_playlist(playlist_id)
+

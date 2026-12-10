@@ -4,13 +4,14 @@ import time
 
 from starlette.testclient import TestClient
 
-from moover.models import LIKED, Playlist, Track
+from moover.models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
 from moover.store import Store
 from moover.web import build
 
 
 def T(service, id, title, artist, isrc=None, **kw):
     kw.setdefault("duration", 200)
+    kw.setdefault("artist_ids", (f"{service}-{artist}",))
     return Track(service=service, id=id, title=title, artists=(artist,), isrc=isrc, **kw)
 
 
@@ -22,11 +23,39 @@ class Fake:
     def __init__(self, token):
         assert token == "ok"
 
+    albums: list = []
+    artists: list = []
+    discography: dict = {}
+
     def playlists(self):
-        return [Playlist(LIKED, "Liked"), *(Playlist(k, k, len(v)) for k, v in self.lists.items())]
+        return [Playlist(k, k, len(v)) for k, v in self.lists.items() if k not in (LIKED, ALBUMS, ARTISTS)]
 
     def playlist_tracks(self, pid):
-        return list(self.lists[pid])
+        return list(self.lists.setdefault(pid, []))
+
+    def saved_albums(self):
+        return [a for a in self.albums if a.id in self.lists.get(ALBUMS, [])]
+
+    def followed_artists(self):
+        return [a for a in self.artists if a.id in self.lists.get(ARTISTS, [])]
+
+    def by_upc(self, upc):
+        return [a for a in self.albums if a.upc == upc]
+
+    def search_albums(self, q):
+        return self.albums
+
+    def search_artists(self, q):
+        return self.artists
+
+    def artist_albums(self, artist_id):
+        return self.discography.get(artist_id, [])
+
+    def save_albums(self, ids):
+        self.lists.setdefault(ALBUMS, []).extend(ids)
+
+    def follow_artists(self, ids):
+        self.lists.setdefault(ARTISTS, []).extend(ids)
 
     def by_isrc(self, isrc):
         return [t for t in self.catalog if t.isrc == isrc]
@@ -54,6 +83,8 @@ class Src(Fake):
         T("src", "3", "Other", "B", duration=None),
         T("src", "4", "Song", "A", "ISRC1"),  # duplicate
     ]}
+    albums = [Album(service="src", id="al1", title="Discovery", artists=("Daft Punk",), upc="0724384960650", tracks=14)]
+    artists = [Artist(service="src", id="src-A", title="A"), Artist(service="src", id="src-B", title="B")]
 
 
 class Dst(Fake):
@@ -65,6 +96,14 @@ class Dst(Fake):
         T("dst", "o", "Other", "B"),
     ]
     lists = {}
+    albums = [
+        Album(service="dst", id="d16", title="Discovery", artists=("Daft Punk",), upc="724384960650", tracks=14,
+              bit_depth=16, sample_rate=44.1),
+        Album(service="dst", id="d24", title="Discovery", artists=("Daft Punk",), upc="724384960650", tracks=14,
+              bit_depth=24, sample_rate=96),
+    ]
+    artists = [Artist(service="dst", id="dst-A", title="A"), Artist(service="dst", id="dst-B2", title="B"),
+               Artist(service="dst", id="dst-B", title="B")]
 
 
 def wait(client, store, job_id, states=("ready", "review", "applied", "undone", "failed")):
@@ -115,3 +154,31 @@ def test_full_flow(tmp_path):
     assert c.post("/settings", data={"explicit": "avoid", "remaster": "any", "auto_accept": "0.9",
                                      "review_min": "0.5"}).status_code == 200
     assert store.prefs().explicit == "avoid" and store.prefs().dedupe is False
+
+
+def test_library_albums_and_artists(tmp_path):
+    store = Store(tmp_path / "t.db")
+    Src.lists = {LIKED: [T("src", "1", "Song", "A", "ISRC1")], ALBUMS: ["al1"], ARTISTS: ["src-A", "src-B"]}
+    Dst.lists = {}
+    c = TestClient(build(store, {"src": Src, "dst": Dst}))
+    c.post("/connect/src", data={"token": "ok"})
+    c.post("/connect/dst", data={"token": "ok"})
+    page = c.get("/playlists?src=src&dst=dst").text
+    assert "Saved albums" in page and "Followed artists" in page
+
+    # Songs first: the matched song teaches moover that artist A is dst-A.
+    c.post("/jobs", data={"src": "src", "dst": "dst", "playlist": [LIKED, ALBUMS, ARTISTS]})
+    for job_id in (1, 2, 3):
+        wait(c, store, job_id)
+    assert store.items(2, "matched")[0]["best"].id == "d24"  # UPC match, best quality
+    artists = {i["src"].id: i for i in store.items(3)}
+    assert artists["src-A"]["status"] == "matched" and artists["src-A"]["best"].id == "dst-A"
+    assert artists["src-B"]["status"] == "review"  # two artists named B, no evidence: ask
+
+    c.post("/jobs/3/review", data={"pos_1": "dst-B"})
+    for job_id in (1, 2, 3):
+        c.post(f"/jobs/{job_id}/apply")
+        wait(c, store, job_id, ("applied", "failed"))
+    assert Dst.lists[ALBUMS] == ["d24"] and Dst.lists[ARTISTS] == ["dst-A", "dst-B"]
+    assert [t.id for t in Dst.lists[LIKED]] == ["a24"]
+    assert c.get("/jobs/3").status_code == 200 and c.get("/jobs/2/review").status_code == 200

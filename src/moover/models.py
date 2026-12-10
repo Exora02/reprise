@@ -1,17 +1,43 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Literal
+from typing import ClassVar, Literal
 
-LIKED = "__liked__"  # pseudo playlist id for the user's liked/favorite tracks
+# Pseudo source ids: the user's library instead of a playlist.
+LIKED = "__liked__"
+ALBUMS = "__albums__"
+ARTISTS = "__artists__"
 
 
 @dataclass(frozen=True)
-class Track:
+class Item:
+    """Something that can be matched across services: a track, an album or an artist."""
+
+    kind: ClassVar[str]
     service: str
     id: str
-    title: str
-    artists: tuple[str, ...]
+    title: str  # track title, album title, or artist name
+    artists: tuple[str, ...] = ()
+    artist_ids: tuple[str, ...] = ()
+    url: str = ""
+    available: bool = True
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, **asdict(self)}
+
+    @property
+    def quality_label(self) -> str:
+        bits, rate = getattr(self, "bit_depth", None), getattr(self, "sample_rate", None)
+        if bits and rate:
+            return f"{bits}/{rate:g}"
+        if bits:
+            return "Hi-Res" if bits > 16 else "Lossless"
+        return ""
+
+
+@dataclass(frozen=True)
+class Track(Item):
+    kind: ClassVar[str] = "track"
     album: str = ""
     duration: float | None = None  # seconds
     isrc: str | None = None
@@ -21,23 +47,38 @@ class Track:
     bit_depth: int | None = None
     sample_rate: float | None = None  # kHz
     atmos: bool = False
-    available: bool = True
-    url: str = ""
 
-    def to_dict(self) -> dict:
-        return asdict(self)
 
-    @classmethod
-    def from_dict(cls, d: dict) -> Track:
-        return cls(**{**d, "artists": tuple(d["artists"])})
+@dataclass(frozen=True)
+class Album(Item):
+    kind: ClassVar[str] = "album"
+    upc: str | None = None
+    tracks: int | None = None
+    year: int | None = None
+    version: str = ""
+    album_type: str = ""
+    explicit: bool | None = None
+    bit_depth: int | None = None
+    sample_rate: float | None = None
+    atmos: bool = False
 
-    @property
-    def quality_label(self) -> str:
-        if self.bit_depth and self.sample_rate:
-            return f"{self.bit_depth}/{self.sample_rate:g}"
-        if self.bit_depth:
-            return "Hi-Res" if self.bit_depth > 16 else "Lossless"
-        return ""
+
+@dataclass(frozen=True)
+class Artist(Item):
+    kind: ClassVar[str] = "artist"
+    albums: tuple[str, ...] = ()  # a few album titles, shown to tell same-name artists apart
+
+
+KINDS = {c.kind: c for c in (Track, Album, Artist)}
+
+
+def item_from_dict(d: dict) -> Item:
+    d = dict(d)
+    cls = KINDS[d.pop("kind", "track")]
+    for key in ("artists", "artist_ids", "albums"):
+        if key in d or key != "albums":
+            d[key] = tuple(d.get(key) or ())
+    return cls(**d)
 
 
 @dataclass(frozen=True)
@@ -51,6 +92,7 @@ class Playlist:
 class Prefs:
     explicit: Literal["prefer", "avoid", "match"] = "prefer"
     remaster: Literal["any", "original", "remaster"] = "any"
+    edition: Literal["match", "standard", "deluxe"] = "match"
     atmos: bool = False
     auto_accept: float = 0.95  # score at or above: matched without asking
     review_min: float = 0.6  # score at or above (and below auto_accept): ask the user
@@ -62,7 +104,7 @@ Status = Literal["matched", "review", "missing"]
 
 @dataclass
 class Candidate:
-    track: Track
+    item: Item
     score: float
     reasons: list[str] = field(default_factory=list)  # veto or penalty reasons, shown in review
 
@@ -70,5 +112,6 @@ class Candidate:
 @dataclass
 class Match:
     status: Status
-    best: Track | None
+    best: Item | None
     candidates: list[Candidate]
+    source: Item | None = None  # the source item enriched during matching (artist albums), if any

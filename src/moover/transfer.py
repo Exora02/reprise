@@ -7,8 +7,11 @@ import io
 from typing import Protocol
 
 from .matcher import Catalog, find
-from .models import LIKED, Match, Playlist, Track
+from .models import ALBUMS, ARTISTS, LIKED, Album, Artist, Item, Match, Playlist, Track
+from .normalize import fold
 from .store import Store
+
+LIBRARY = {LIKED: "Liked songs", ALBUMS: "Saved albums", ARTISTS: "Followed artists"}
 
 
 class Provider(Catalog, Protocol):
@@ -17,9 +20,45 @@ class Provider(Catalog, Protocol):
 
     def playlists(self) -> list[Playlist]: ...
     def playlist_tracks(self, playlist_id: str) -> list[Track]: ...
+    def saved_albums(self) -> list[Album]: ...
+    def followed_artists(self) -> list[Artist]: ...
     def create_playlist(self, name: str, description: str) -> str: ...
     def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None: ...
+    def save_albums(self, ids: list[str]) -> None: ...
+    def follow_artists(self, ids: list[str]) -> None: ...
     def delete_playlist(self, playlist_id: str) -> None: ...
+
+
+def _list(p: Provider, source: str) -> list[Item]:
+    if source == ALBUMS:
+        return p.saved_albums()
+    if source == ARTISTS:
+        return p.followed_artists()
+    return p.playlist_tracks(source)
+
+
+def _add(p: Provider, target: str, ids: list[str]) -> None:
+    if target == ALBUMS:
+        p.save_albums(ids)
+    elif target == ARTISTS:
+        p.follow_artists(ids)
+    else:
+        p.add_tracks(target, ids)
+
+
+def _learn(store: Store, src: Item, m: Match) -> None:
+    """Remember which destination artist id is the same person as each source artist id."""
+    if m.status != "matched" or not m.best or isinstance(src, Artist):
+        return
+    best_ids = dict(zip(map(fold, m.best.artists), m.best.artist_ids))
+    for name, aid in zip(src.artists, src.artist_ids):
+        if aid and best_ids.get(fold(name)):
+            store.learn_artist(src.service, aid, m.best.service, best_ids[fold(name)])
+
+
+def _match(store: Store, item: Item, src: Provider, dst: Provider) -> Match:
+    known = store.known_artist(item.service, item.id, dst.name) if isinstance(item, Artist) else None
+    return find(item, dst, store.prefs(), src_catalog=src, known_artist=known)
 
 
 def _finish_state(store: Store, job_id: int) -> str:
@@ -27,67 +66,69 @@ def _finish_state(store: Store, job_id: int) -> str:
 
 
 def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
-    """Match every source track. Writes nothing to the destination service."""
-    job, prefs = store.job(job_id), store.prefs()
-    tracks = src.playlist_tracks(job["src_playlist"])
-    store.update_job(job_id, state="planning", total=len(tracks), done=0, error=None)
-    for pos, t in enumerate(tracks):
-        mem = store.remembered(t, dst.name)
+    """Match every source item. Writes nothing to the destination service."""
+    job = store.job(job_id)
+    items = _list(src, job["src_playlist"])
+    store.update_job(job_id, state="planning", total=len(items), done=0, error=None)
+    for pos, item in enumerate(items):
+        mem = store.remembered(item, dst.name)
         if mem:
             m, by = mem
         else:
-            m, by = find(t, dst, prefs), "auto"
-            store.remember(t, dst.name, m, by)
-        store.put_item(job_id, pos, t, m, by)
+            m, by = _match(store, item, src, dst), "auto"
+            item = m.source or item
+            store.remember(item, dst.name, m, by)
+            _learn(store, item, m)
+        store.put_item(job_id, pos, item, m, by)
         store.update_job(job_id, done=pos + 1)
     store.update_job(job_id, state=_finish_state(store, job_id))
 
 
-def recheck(store: Store, job_id: int, dst: Provider) -> None:
-    """Search again for tracks that were missing or uncertain (catalogs change)."""
-    prefs = store.prefs()
+def recheck(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
+    """Search again for items that were missing or uncertain (catalogs change)."""
     todo = [i for i in store.items(job_id) if i["status"] != "matched" and i["decided_by"] == "auto"]
     store.update_job(job_id, state="planning", total=len(todo), done=0, error=None)
-    for n, item in enumerate(todo, 1):
-        m = find(item["src"], dst, prefs)
-        store.remember(item["src"], dst.name, m, "auto")
-        store.put_item(job_id, item["pos"], item["src"], m, "auto")
+    for n, it in enumerate(todo, 1):
+        m = _match(store, it["src"], src, dst)
+        store.remember(it["src"], dst.name, m, "auto")
+        _learn(store, it["src"], m)
+        store.put_item(job_id, it["pos"], it["src"], m, "auto")
         store.update_job(job_id, done=n)
     store.update_job(job_id, state=_finish_state(store, job_id))
 
 
 def decide(store: Store, job_id: int, pos: int, choice: str) -> None:
-    """User decision for one item: a candidate track id, or "none" for no match."""
+    """User decision for one item: a candidate id, or "none" for no match."""
     job = store.job(job_id)
-    item = next(i for i in store.items(job_id) if i["pos"] == pos)
+    it = next(i for i in store.items(job_id) if i["pos"] == pos)
     if choice == "none":
-        m = Match("missing", None, item["candidates"])
+        m = Match("missing", None, it["candidates"])
     else:
-        best = next(c.track for c in item["candidates"] if c.track.id == choice)
-        m = Match("matched", best, item["candidates"])
-    store.put_item(job_id, pos, item["src"], m, "user")
-    store.remember(item["src"], job["dst"], m, "user")
+        m = Match("matched", next(c.item for c in it["candidates"] if c.item.id == choice), it["candidates"])
+    store.put_item(job_id, pos, it["src"], m, "user")
+    store.remember(it["src"], job["dst"], m, "user")
+    _learn(store, it["src"], m)
     if job["state"] == "review":
         store.update_job(job_id, state=_finish_state(store, job_id))
 
 
 def apply(store: Store, job_id: int, dst: Provider) -> int:
-    """Write matched tracks to the destination. Returns how many tracks were added."""
+    """Write matched items to the destination, skipping what is already there. Returns how many were added."""
     job, prefs = store.job(job_id), store.prefs()
     ids = [i["best"].id for i in store.items(job_id, "matched")]
-    if prefs.dedupe:
+    if prefs.dedupe or job["src_playlist"] in LIBRARY:
         ids = list(dict.fromkeys(ids))
     target, created = job["dst_playlist"], bool(job["created_playlist"])
-    if job["src_playlist"] == LIKED:
-        target = LIKED
+    if job["src_playlist"] in LIBRARY:
+        target = job["src_playlist"]
     if target:
-        existing = {t.id for t in dst.playlist_tracks(target)}
+        existing = {x.id for x in _list(dst, target)}
         ids = [i for i in ids if i not in existing]
     else:
         target = dst.create_playlist(job["name"], "Transferred with moover")
         created = True
     store.update_job(job_id, dst_playlist=target, created_playlist=int(created))
-    dst.add_tracks(target, ids)
+    _add(dst, target, ids)
     store.update_job(job_id, state="applied")
     return len(ids)
 
@@ -95,7 +136,7 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
 def undo(store: Store, job_id: int, dst: Provider) -> None:
     """Delete the playlist this job created. Never touches playlists it did not create."""
     job = store.job(job_id)
-    if job["created_playlist"] and job["dst_playlist"] and job["dst_playlist"] != LIKED:
+    if job["created_playlist"] and job["dst_playlist"] not in (None, *LIBRARY):
         dst.delete_playlist(job["dst_playlist"])
     store.update_job(job_id, state="undone", dst_playlist=None, created_playlist=0)
 
@@ -103,12 +144,13 @@ def undo(store: Store, job_id: int, dst: Provider) -> None:
 def report_csv(store: Store, job_id: int) -> str:
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["position", "status", "decided_by", "title", "artists", "isrc", "match_title",
+    w.writerow(["position", "kind", "status", "decided_by", "title", "artists", "code", "match_title",
                 "match_artists", "match_quality", "match_url", "score", "reasons"])
     for i in store.items(job_id):
         s, b = i["src"], i["best"]
         top = i["candidates"][0] if i["candidates"] else None
-        w.writerow([i["pos"] + 1, i["status"], i["decided_by"], s.title, ", ".join(s.artists), s.isrc or "",
+        code = getattr(s, "isrc", None) or getattr(s, "upc", None) or ""
+        w.writerow([i["pos"] + 1, s.kind, i["status"], i["decided_by"], s.title, ", ".join(s.artists), code,
                     b.title if b else "", ", ".join(b.artists) if b else "", b.quality_label if b else "",
                     b.url if b else "", top.score if top else "", "; ".join(top.reasons) if top else ""])
     return out.getvalue()
