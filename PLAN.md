@@ -18,6 +18,8 @@
 - [x] Dark theme from the project palette, phone-first layout
 - [x] Playlist description and custom cover (Spotify and TIDAL; Qobuz has no custom covers)
 - [ ] Live test pass on real accounts for each service pair; fix adapter edge cases (pagination limits, batch sizes, real rate ceilings)
+- [x] Progress for the Add step
+- [x] Logins in the system keychain (private database file as fallback)
 - [ ] Undo for library transfers (remove only the albums/artists/songs Reprise added)
 
 ## Upstream
@@ -26,9 +28,11 @@
 
 ## M3: smarter matching
 
-- [ ] MusicBrainz bridge: ISRC to recording to other ISRCs (remasters with new codes)
-- [ ] Learned classifier: logistic regression or small gradient boosting on the same features, trained on ISRC-confirmed pairs (positives) and other search results (hard negatives), plus your review answers; calibrated so 0.95 means 95%
-- [ ] Transliteration for non-Latin scripts (Japanese, Cyrillic, Korean) in text search
+- [x] MusicBrainz bridge (opt-in): ISRC to recording to other ISRCs, cached, 1 request per second
+- [x] Learning from review answers: logistic regression on the score evidence, moves a score by 0.15 at most
+- [ ] Learning from more than answers: ISRC-confirmed pairs as positives, other search results as hard negatives; calibration report so 0.95 means 95%
+- [x] Transliteration between scripts (Cyrillic, kana, hangul...) for comparison and text search
+- [ ] Kanji and hanzi names: transliteration gives Chinese readings, so Japanese names still need aliases (MusicBrainz artist aliases)
 - [ ] Evaluation report in CI: false match rate must not go up
 - [ ] Scheduled one-way sync
 

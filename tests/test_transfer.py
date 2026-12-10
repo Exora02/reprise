@@ -16,12 +16,17 @@ def T(service, id, title, artist, isrc=None, **kw):
 
 
 class Fake:
-    fields = [("token", "Token", "text")]
+    fields = [("token", "Token", "text"), ("secret", "Secret", "password")]
+    secrets = ("secret",)
     help = ""
     created: dict
 
-    def __init__(self, token):
+    def __init__(self, token, secret="", tokens=None):
         assert token == "ok"
+        self.secret, self.restored = secret, tokens
+
+    def tokens(self):
+        return {"access_token": f"{self.name}-access"}
 
     albums: list = []
     artists: list = []
@@ -149,6 +154,7 @@ def test_full_flow(tmp_path, monkeypatch):
     c.post("/jobs/1/apply")
     wait(c, store, 1, ("applied", "failed"))
     assert [t.id for t in Dst.lists["Mix"]] == ["a24", "o"]  # deduped, missing track not added
+    assert store.job(1)["done"] == store.job(1)["total"] == 2  # progress of the Add step
     assert Dst.descriptions["Mix"] == "Summer & roads"
     assert Dst.covers["Mix"] == images["https://img/small.jpg"]  # the big one exceeds the size limit
 

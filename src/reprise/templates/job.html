@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head %}{% if job.state in ["queued", "planning"] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block head %}{% if job.state in ["queued", "planning", "adding"] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
 {% set glyph = {"matched": "✓", "review": "?", "missing": "×"} %}
 {% set word = {"matched": "matched", "review": "to check", "missing": "missing"} %}
 {% block body %}
@@ -8,6 +8,8 @@
 
 {% if job.state in ["queued", "planning"] %}
   <p class="lede mono num">matching {{ job.done }} of {{ job.total or "…" }}</p>
+{% elif job.state == "adding" %}
+  <p class="lede mono num">{% if job.total and job.done %}adding {{ job.done }} of {{ job.total }} to {{ providers[job.dst].label | lower }}{% else %}checking what is already on {{ providers[job.dst].label | lower }}{% endif %}</p>
 {% elif job.state == "applied" %}
   <p class="lede">Done. Reprise added the matched items to {{ providers[job.dst].label }}.</p>
 {% endif %}
@@ -35,7 +37,7 @@
   }
 </style>
 
-{% if job.state not in ["queued", "planning"] %}
+{% if job.state not in ["queued", "planning", "adding"] %}
 <div style="display:flex;gap:12px;flex-wrap:wrap">
   {% if counts.review %}<a class="btn go" href="/jobs/{{ job.id }}/review">Check {{ counts.review }} uncertain</a>{% endif %}
   {% if job.state in ["ready", "review", "applied", "failed"] %}

@@ -76,3 +76,12 @@ def pace(client, per_second: float) -> Pacer:
     http: httpx.Client = client._client  # Minim keeps its httpx.Client here
     http._transport = PacedTransport(http._transport, pacer)
     return pacer
+
+
+def oauth_tokens(client) -> dict:
+    """Current OAuth tokens of a Minim client, in the form its constructor accepts back."""
+    auth = client._client.headers.get("authorization", "")
+    expires = client._expires_at
+    return {"access_token": auth.split(" ", 1)[1] if " " in auth else None,
+            "refresh_token": client._refresh_token,
+            "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ") if expires else None}

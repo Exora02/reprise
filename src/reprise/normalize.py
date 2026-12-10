@@ -15,6 +15,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from anyascii import anyascii
+
 # Tags that make a different recording: a mismatch on any of them vetoes a match.
 STRICT_TAGS = frozenset(
     {"live", "remix", "acoustic", "instrumental", "karaoke", "cover", "sped_up",
@@ -64,6 +66,18 @@ def fold(s: str) -> str:
     s = re.sub(r"[^\w\s]|_", " ", s)
     s = re.sub(r"\bpt\b", "part", s)
     return " ".join(s.split())
+
+
+def is_latin(s: str) -> bool:
+    """True when every letter is Latin (accents included)."""
+    return all(ord(c) < 0x250 or not c.isalpha() for c in s)
+
+
+def latin(s: str) -> str:
+    """Folded transliteration to Latin letters: Кино -> kino, ファースト -> fuasuto.
+    Only used when the two sides are written in different scripts: within one script,
+    transliteration would merge words that sound alike but differ (common in Chinese)."""
+    return fold(anyascii(s))
 
 
 def split_artists(name: str) -> list[str]:

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS artist_map (
   seen INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (src_service, src_id, dst_service, dst_id)
 );
+CREATE TABLE IF NOT EXISTS musicbrainz (isrc TEXT PRIMARY KEY, isrcs TEXT NOT NULL, fetched_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -45,7 +46,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 def data_dir() -> Path:
     base = os.environ.get("REPRISE_HOME") or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "reprise"
     path = Path(base)
-    path.mkdir(parents=True, exist_ok=True)
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
     return path
 
 
@@ -54,11 +55,13 @@ def _now() -> str:
 
 
 def _dump_candidates(cands: list[Candidate]) -> str:
-    return json.dumps([{"item": c.item.to_dict(), "score": c.score, "reasons": c.reasons} for c in cands])
+    return json.dumps([{"item": c.item.to_dict(), "score": c.score, "reasons": c.reasons, "features": c.features}
+                       for c in cands])
 
 
 def load_candidates(raw: str) -> list[Candidate]:
-    return [Candidate(item_from_dict(c["item"]), c["score"], c["reasons"]) for c in json.loads(raw)]
+    return [Candidate(item_from_dict(c["item"]), c["score"], c["reasons"], c.get("features") or {})
+            for c in json.loads(raw)]
 
 
 def _dump(item: Item | None) -> str | None:
@@ -75,7 +78,8 @@ def _key(src: Item) -> str:
 
 class Store:
     def __init__(self, path: Path | str | None = None):
-        self.db = sqlite3.connect(path or data_dir() / "reprise.db", check_same_thread=False)
+        self.path = None if path == ":memory:" else str(path or data_dir() / "reprise.db")
+        self.db = sqlite3.connect(self.path or ":memory:", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(_SCHEMA)
@@ -177,3 +181,22 @@ class Store:
         r = self._one("SELECT dst_id FROM artist_map WHERE src_service = ? AND src_id = ? AND dst_service = ? "
                        "ORDER BY seen DESC LIMIT 1", (src_service, src_id, dst_service))
         return r["dst_id"] if r else None
+
+    # training data and MusicBrainz cache
+
+    def answered_tracks(self) -> list[tuple[dict, int]]:
+        """(features, 1 if you picked it else 0) for every candidate you were shown and answered about."""
+        rows = []
+        for r in self._exec("SELECT best, candidates FROM matches WHERE decided_by = 'user' AND src_id LIKE 'track:%'"):
+            best = _load(r["best"])
+            for c in load_candidates(r["candidates"]):
+                if c.score > 0 and c.features:
+                    rows.append((c.features, int(best is not None and c.item.id == best.id)))
+        return rows
+
+    def mb_isrcs(self, isrc: str) -> set[str] | None:
+        r = self._one("SELECT isrcs FROM musicbrainz WHERE isrc = ?", (isrc,))
+        return set(json.loads(r["isrcs"])) if r else None
+
+    def mb_remember(self, isrc: str, isrcs: set[str]) -> None:
+        self._exec("INSERT OR REPLACE INTO musicbrainz VALUES (?, ?, ?)", (isrc, json.dumps(sorted(isrcs)), _now()))

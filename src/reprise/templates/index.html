@@ -28,7 +28,7 @@
   <a href="/jobs/{{ j.id }}">
     <span class="grow">
       <span class="t">{{ j.name }}</span>
-      <span class="s">{{ providers[j.src].label }} to {{ providers[j.dst].label }}{% set label = {"queued": "waiting", "planning": "matching", "review": "to check", "applied": "added", "failed": "failed", "undone": "playlist deleted"} %}{% if label[j.state] %} · {{ label[j.state] }}{% endif %}</span>
+      <span class="s">{{ providers[j.src].label }} to {{ providers[j.dst].label }}{% set label = {"queued": "waiting", "planning": "matching", "adding": "adding", "review": "to check", "applied": "added", "failed": "failed", "undone": "playlist deleted"} %}{% if label[j.state] %} · {{ label[j.state] }}{% endif %}</span>
     </span>
     <span class="end mono num">
       <span class="st matched">{{ c.matched or 0 }} ✓</span>
@@ -41,6 +41,7 @@
 {% endif %}
 
 <h2>Services</h2>
+<p class="note" style="margin:-4px 0 12px">Logins are kept in {{ vault }}.</p>
 <div class="rows">
   {% for name, p in providers.items() %}
   {% if connected[name] %}

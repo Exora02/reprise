@@ -89,13 +89,19 @@ class Qobuz:
             "Qobuz's terms of service.")
     rate = 3.0
 
-    def __init__(self, username: str = "", password: str = ""):
+    secrets: tuple[str, ...] = ()  # the password is never kept: only the session token is
+
+    def __init__(self, username: str = "", password: str = "", tokens: dict | None = None):
         from minim.api import qobuz
 
-        # Without credentials, Minim reuses the session token stored at the last login.
-        creds = {"username": username, "password": password} if password else {}
-        self.c = qobuz.PrivateQobuzAPIClient(auth_flow="password", credential_handler="kwargs", **creds)
+        token = (tokens or {}).get("user_auth_token")
+        login = {"user_auth_token": token} if token else {"username": username, "password": password}
+        self.c = qobuz.PrivateQobuzAPIClient(auth_flow="password", credential_handler="kwargs",
+                                             store_tokens=False, **login)
         pace(self.c, self.rate)
+
+    def tokens(self) -> dict:
+        return {"user_auth_token": self.c._client.headers.get("x-user-auth-token")}
 
     def _pages(self, fn, key: str | None, *args, **kw) -> list[dict]:
         out, offset = [], 0

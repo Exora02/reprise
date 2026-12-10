@@ -14,7 +14,7 @@
   .set { display: grid; grid-template-columns: 1fr 240px; gap: 8px 32px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--rule); }
   h2 + .set { border-top: 1px solid var(--rule); }
   .set label.t { cursor: pointer; }
-  @media (max-width: 600px) { .set { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { .set { grid-template-columns: 1fr; } .set.tick { grid-template-columns: 1fr auto; } }
 </style>
 <form method="post">
   <h2>Versions</h2>
@@ -24,11 +24,19 @@
      [("match", "Same as the source"), ("deluxe", "Prefer deluxe"), ("standard", "Prefer standard")]) }}
   {{ select("remaster", "Remasters", "When the original and a remaster exist.",
      [("any", "No preference"), ("original", "Prefer the original"), ("remaster", "Prefer the remaster")]) }}
-  <label class="set"><span><span class="t">Dolby Atmos</span><span class="s">Prefer Atmos versions when there are some.</span></span>
+  <label class="set tick"><span><span class="t">Dolby Atmos</span><span class="s">Prefer Atmos versions when there are some.</span></span>
     <input type="checkbox" name="atmos" {% if prefs.atmos %}checked{% endif %} style="justify-self:end"></label>
-  <label class="set"><span><span class="t">Duplicates</span><span class="s">Add a track only once per playlist.</span></span>
+  <label class="set tick"><span><span class="t">Duplicates</span><span class="s">Add a track only once per playlist.</span></span>
     <input type="checkbox" name="dedupe" {% if prefs.dedupe %}checked{% endif %} style="justify-self:end"></label>
   <p class="note">Then always: available in your country, highest bit depth and sample rate, album before compilation.</p>
+
+  <h2>Smarter matching</h2>
+  <label class="set tick"><span><span class="t">Learn from my answers</span><span class="s">
+    {%- if model %} Learned from {{ model.answers }} answers. Scores move by 0.15 at most.
+    {%- else %} Starts after {{ minimum }} answers with both picks and refusals ({{ answers }} so far).{% endif %}</span></span>
+    <input type="checkbox" name="learn" {% if prefs.learn %}checked{% endif %} style="justify-self:end"></label>
+  <label class="set tick"><span><span class="t">Ask MusicBrainz</span><span class="s">Finds a track under the other ISRC codes of the same recording (remasters, reissues). Sends ISRC codes to musicbrainz.org.</span></span>
+    <input type="checkbox" name="musicbrainz" {% if prefs.musicbrainz %}checked{% endif %} style="justify-self:end"></label>
 
   <h2>Certainty</h2>
   <div class="set"><div><label for="auto_accept" class="t">Add without asking</label><p class="s">From this score, 0 to 1.</p></div>

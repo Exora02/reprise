@@ -83,6 +83,12 @@ Spelling noise is ignored: "- 2011 Remaster" against a separate version field, "
 
 Your answers are stored and reused, so Reprise never asks the same question twice.
 
+### Getting smarter
+
+- **Learning from your answers.** After 20 answers, a small model learns from what you picked and what you refused (for example, that you always accept a same-title, same-artist track whose length is unknown). It can move a score by 0.15 at most: it sharpens the rules, it never overrides a refusal or an ISRC match. Runs locally; you can turn it off.
+- **Other scripts.** *Группа крови* by Кино and *Gruppa krovi* by Kino are recognized as the same song through transliteration and sent to you to confirm. Transliteration is only used between two different scripts, never within one, where it would merge different words that sound alike.
+- **MusicBrainz (opt-in).** Labels often give a remaster or a reissue a new ISRC. With this setting on, Reprise asks [MusicBrainz](https://musicbrainz.org) for the other ISRCs of the same recording and can still find the exact track. Answers are cached and requests stay under MusicBrainz's limit of one per second.
+
 ## What moves
 
 |  | Spotify | TIDAL | Qobuz |
@@ -139,11 +145,13 @@ Qobuz has no public API. Reprise logs in the way the Qobuz web player does, so i
 
 ## Privacy and safety
 
-- Everything runs on your computer. No telemetry, no account, no third-party server.
+- Everything runs on your computer. No telemetry, no account, no Reprise server.
 - The web interface listens on 127.0.0.1 only, and refuses requests coming from other websites.
 - Nothing is written to a service before you press Add.
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
-- Service tokens are stored locally by [Minim](https://github.com/bbye98/minim). Reprise's own data (transfers, remembered answers, settings) lives in `~/.local/share/reprise/reprise.db`, or in `$REPRISE_HOME`.
+- Logins (service tokens, the TIDAL client secret) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Your Qobuz password is never kept, only the session token.
+- Reprise's own data (transfers, remembered answers, settings) lives in `~/.local/share/reprise/reprise.db`, or in `$REPRISE_HOME`.
+- The only other site Reprise contacts is MusicBrainz, and only if you turn it on. It then receives ISRC codes, nothing else.
 
 ## Status
 
@@ -160,6 +168,9 @@ uv run pytest
 src/reprise/
   normalize.py   titles, version tags, artist names
   matcher.py     vetoes, scores, best-version ranking
+  learn.py       learning from your review answers
+  musicbrainz.py other ISRCs of the same recording (opt-in)
+  vault.py       system keychain for logins
   transfer.py    dry run, review, apply, sync
   providers/     Spotify, TIDAL and Qobuz adapters, request pacing
   web.py         local web interface

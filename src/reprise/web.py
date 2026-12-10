@@ -15,10 +15,11 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 from starlette.templating import Jinja2Templates
 
-from . import transfer
+from . import learn, transfer
 from .models import Prefs
 from .providers import PROVIDERS
 from .store import Store
+from .vault import Vault
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
@@ -48,8 +49,9 @@ class LocalOnly:
 
 
 class App:
-    def __init__(self, store: Store, providers: dict | None = None):
+    def __init__(self, store: Store, providers: dict | None = None, vault: Vault | None = None):
         self.store = store
+        self.vault = vault or Vault(store)
         self.providers = providers if providers is not None else PROVIDERS
         self.clients: dict = {}
         self.errors: dict[str, str] = {}
@@ -64,26 +66,42 @@ class App:
             except Exception as e:  # shown on the job page; the worker keeps running
                 traceback.print_exc()
                 self.store.update_job(job_id, state="failed", error=f"{type(e).__name__}: {e}")
+            finally:
+                for name in list(self.clients):  # tokens may have been refreshed during the job
+                    self.save_tokens(name)
 
     def submit(self, job_id: int, fn) -> None:
         self.store.update_job(job_id, state="queued")
         self.jobs.put((job_id, fn))
 
     def client(self, name: str):
-        """Connected client, reconnecting from stored (non-secret) settings when possible."""
+        """Connected client, reconnecting from the stored settings and the vault when possible."""
         if name not in self.clients:
             saved = self.store.get_setting(f"conn.{name}")
             if saved is None:
                 raise LookupError(f"{self.providers[name].label} is not connected")
-            self.clients[name] = self.providers[name](**saved)
+            kept = self.vault.get(name)
+            self.clients[name] = self.providers[name](**saved, **kept.get("secrets", {}), tokens=kept.get("tokens"))
+            self.save_tokens(name)
         return self.clients[name]
+
+    def save_tokens(self, name: str, secrets: dict | None = None) -> None:
+        client = self.clients.get(name)
+        if client is None:
+            return
+        try:
+            kept = self.vault.get(name)
+            self.vault.set(name, {"secrets": secrets if secrets is not None else kept.get("secrets", {}),
+                                  "tokens": client.tokens()})
+        except Exception:  # a keychain hiccup must not break a transfer; tokens are saved again later
+            traceback.print_exc()
 
     def connected(self) -> dict[str, bool]:
         return {n: n in self.clients or self.store.get_setting(f"conn.{n}") is not None for n in self.providers}
 
 
-def build(store: Store | None = None, providers: dict | None = None) -> Starlette:
-    app = App(store or Store(), providers)
+def build(store: Store | None = None, providers: dict | None = None, vault: Vault | None = None) -> Starlette:
+    app = App(store or Store(), providers, vault)
     st = app.store
 
     def page(request: Request, name: str, **ctx) -> Response:
@@ -94,7 +112,8 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
 
     def index(request: Request):
         jobs = [(j, st.counts(j["id"])) for j in st.jobs()]
-        return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs)
+        return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs,
+                    vault=app.vault.where)
 
     async def connect(request: Request):
         name = request.path_params["name"]
@@ -106,6 +125,7 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
             app.clients[name] = await run_in_threadpool(cls, **kwargs)
             app.errors.pop(name, None)
             st.set_setting(f"conn.{name}", {k: kwargs[k] for k, _, kind in cls.fields if kind == "text"})
+            app.save_tokens(name, {k: kwargs[k] for k in cls.secrets})
         except Exception as e:
             app.errors[name] = f"{type(e).__name__}: {e}"
         return back("/")
@@ -114,6 +134,7 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
         name = request.path_params["name"]
         app.clients.pop(name, None)
         st.delete_setting(f"conn.{name}")
+        app.vault.delete(name)
         return back("/")
 
     def playlists(request: Request):
@@ -123,6 +144,7 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
         try:
             pls = app.client(src).playlists()
             app.client(dst)
+            app.save_tokens(src)
         except Exception as e:
             return page(request, "error.html", message=f"{type(e).__name__}: {e}")
         return page(request, "playlists.html", src=src, dst=dst, playlists=pls, library=transfer.LIBRARY)
@@ -156,6 +178,7 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
         for key, choice in form.items():
             if key.startswith("pos_") and choice:
                 transfer.decide(st, job_id, int(key[4:]), choice)
+        learn.retrain(st)
         return back(f"/jobs/{job_id}")
 
     def action(request: Request):
@@ -191,7 +214,8 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
                     prefs[f.name] = min(1.0, max(0.0, float(value))) if f.type == "float" else value
             st.set_setting("prefs", prefs)
             return back("/settings?saved=1")
-        return page(request, "settings.html", prefs=asdict(st.prefs()), saved="saved" in request.query_params)
+        return page(request, "settings.html", prefs=asdict(st.prefs()), saved="saved" in request.query_params,
+                    model=st.get_setting("model"), answers=len(st.answered_tracks()), minimum=learn.MIN_ANSWERS)
 
     return LocalOnly(Starlette(routes=[
         Route("/", index),

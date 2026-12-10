@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 from difflib import SequenceMatcher
-from typing import Protocol
+from typing import Callable, Protocol
 
 from .models import Album, Artist, Candidate, Item, Match, Prefs, Track
-from .normalize import SOFT_TAGS, STRICT_TAGS, fold, parse_title, split_artists
+from .normalize import SOFT_TAGS, STRICT_TAGS, fold, is_latin, latin, parse_title, split_artists
 
 
 class Catalog(Protocol):
@@ -40,21 +40,30 @@ def _covers(joined: str, names: set[str]) -> bool:
     return len(parts) > 1 and set(parts) <= names
 
 
-def artists_match(a: Item, b: Item) -> bool:
+def artists_match(a: Item, b: Item, norm: Callable[[str], str] | None = None) -> bool:
     if not a.artists or not b.artists:
         return False
     na, nb = _names(a), _names(b)
     pa, pb = fold(a.artists[0]), fold(b.artists[0])
+    if norm:
+        na, nb, pa, pb = {norm(x) for x in na}, {norm(x) for x in nb}, norm(pa), norm(pb)
     return pa in nb or pb in na or _covers(pb, na) or _covers(pa, nb)
 
 
-def _title_check(a: str, b: str, vetoes: list[str]) -> bool:
-    """Exact core title, or a typo-level difference with the same word count. Anything else is a veto."""
+def _mixed_script(a: Item, b: Item) -> bool:
+    return is_latin(" ".join(a.artists)) != is_latin(" ".join(b.artists))
+
+
+def _title_check(a: str, b: str, vetoes: list[str]) -> str | None:
+    """"exact", "close" (typo, same word count), "translit" (same words in another script), or a veto."""
     if a == b:
-        return True
-    if not (len(a.split()) == len(b.split()) and SequenceMatcher(None, a, b).ratio() >= 0.92):
-        vetoes.append(f"title differs: '{a}' vs '{b}'")
-    return False
+        return "exact"
+    if len(a.split()) == len(b.split()) and SequenceMatcher(None, a, b).ratio() >= 0.92:
+        return "close"
+    if is_latin(a) != is_latin(b) and latin(a) == latin(b):
+        return "translit"
+    vetoes.append(f"title differs: '{a}' vs '{b}'")
+    return None
 
 
 def _tag_check(ps, pc, vetoes: list[str]) -> set[str]:
@@ -73,35 +82,67 @@ def _done(cand: Item, score: float, reasons: list[str]) -> Candidate:
 # Tracks
 
 
-def compare(src: Track, cand: Track) -> Candidate:
+def compare(src: Track, cand: Track, isrcs: set[str] | None = None) -> Candidate:
+    """isrcs: codes known to be this recording (the source ISRC, plus MusicBrainz links if used)."""
     ps, pc = parse_title(src.title, src.version), parse_title(cand.title, cand.version)
-    same_isrc = bool(src.isrc and cand.isrc and src.isrc.upper() == cand.isrc.upper())
+    isrcs = isrcs if isrcs is not None else ({src.isrc.upper()} if src.isrc else set())
+    same_isrc = bool(cand.isrc and cand.isrc.upper() in isrcs)
     vetoes: list[str] = []
-    title_exact = _title_check(ps.core, pc.core, vetoes)
-    if not artists_match(src, cand):
+    notes: list[str] = []
+    title = _title_check(ps.core, pc.core, vetoes)
+    artist_ok, artist_translit = artists_match(src, cand), False
+    if not artist_ok and _mixed_script(src, cand):
+        artist_ok = artist_translit = artists_match(src, cand, latin)
+    if not artist_ok:
         vetoes.append("artist differs")
+    if title == "translit" or artist_translit:
+        notes.append("matched by transliteration")
     soft = _tag_check(ps, pc, vetoes)
-    penalties = ["cut differs: " + ", ".join(sorted(soft))] if soft else []
+    if soft:
+        notes.append("cut differs: " + ", ".join(sorted(soft)))
+    if same_isrc and src.isrc and cand.isrc.upper() != src.isrc.upper():
+        notes.append("same recording on MusicBrainz")
 
     delta = abs(src.duration - cand.duration) if src.duration and cand.duration else None
     if delta is not None and delta > 10 and not soft:
         vetoes.append(f"duration differs by {delta:.0f}s")
 
+    norm = latin if artist_translit else fold
+    all_artists = {norm(a) for a in src.artists} <= {norm(n) for n in _names(cand)}
+    features = {
+        "title_exact": title == "exact", "title_close": title == "close", "title_translit": title == "translit",
+        "artists_all": all_artists, "artist_translit": artist_translit,
+        "dur_known": delta is not None, "dur_2": delta is not None and delta <= 2,
+        "dur_5": delta is not None and 2 < delta <= 5, "dur_10": delta is not None and 5 < delta <= 10,
+        "album_same": bool(src.album) and fold(src.album) == fold(cand.album),
+        "soft": len(soft), "same_isrc": same_isrc,
+    }
+
     if vetoes:
         # Same ISRC with contradicting metadata (other script, label error): ask, never drop.
         score = 0.7 if same_isrc and (delta is None or delta <= 3) else 0.0
-        return _done(cand, score, vetoes + penalties)
+        return Candidate(cand, score, vetoes + notes, features)
 
     if same_isrc:
         score = 0.99
     else:
-        score = 0.5 + (0.25 if title_exact else 0.1)
-        score += 0.1 if {fold(a) for a in src.artists} <= _names(cand) else 0.05
+        score = 0.5 + (0.25 if title == "exact" else 0.1)
+        score += 0.1 if all_artists and not artist_translit else 0.05
         if delta is not None:
             score += 0.15 if delta <= 2 else 0.05 if delta <= 5 else -0.1
-        if src.album and fold(src.album) == fold(cand.album):
-            score += 0.05
-    return _done(cand, score - 0.2 * len(soft), penalties)
+        score += 0.05 if features["album_same"] else 0
+    score -= 0.2 * len(soft)
+    return Candidate(cand, round(max(0.0, min(score, 1.0)), 3), notes, features)
+
+
+def _learned(c: Candidate, model: Callable[[dict], float] | None) -> Candidate:
+    """Move a score toward what your past answers say, by at most 0.15. Never touches vetoes or ISRC matches."""
+    if model and c.score > 0 and not c.features.get("same_isrc"):
+        new = round(min(c.score + 0.15, max(c.score - 0.15, model(c.features))), 3)
+        if abs(new - c.score) >= 0.01:
+            c.reasons.append(f"adjusted from your answers: {c.score:.2f} to {new:.2f}")
+            c.score = new
+    return c
 
 
 def _explicit_ok(t: Item, src: Item, prefs: Prefs) -> bool:
@@ -221,22 +262,37 @@ def rank(src: Item, candidates: list[Candidate], prefs: Prefs) -> Match:
 def _queries(src: Item) -> list[str]:
     primary = src.artists[0] if src.artists else ""
     core = parse_title(src.title, getattr(src, "version", "")).core
-    return list(dict.fromkeys([f"{core} {primary}".strip(), f"{src.title} {primary}".strip()]))
+    queries = [f"{core} {primary}".strip(), f"{src.title} {primary}".strip()]
+    if not is_latin(f"{core} {primary}"):
+        queries.append(f"{latin(core)} {latin(primary)}".strip())  # the destination may use a Latin spelling
+    return list(dict.fromkeys(queries))
 
 
 def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = None,
-         known_artist: str | None = None) -> Match:
-    """Match one item. Exact ids (ISRC, UPC, learned artist) first; text search only when they fail."""
+         known_artist: str | None = None, bridge: Callable[[str], set[str]] | None = None,
+         model: Callable[[dict], float] | None = None) -> Match:
+    """Match one item. Exact ids (ISRC, UPC, learned artist) first; text search only when they fail.
+
+    bridge: other ISRCs of the same recording (MusicBrainz). model: probability learned from your answers.
+    """
     seen: dict[str, Candidate] = {}
 
     if isinstance(src, Track):
+        isrcs = {src.isrc.upper()} if src.isrc else set()
+        sure = lambda: any(c.score >= prefs.auto_accept for c in seen.values())  # noqa: E731
         if src.isrc:
             for t in dst.by_isrc(src.isrc):
-                seen[t.id] = compare(src, t)
-        if not any(c.score >= prefs.auto_accept for c in seen.values()):
+                seen[t.id] = _learned(compare(src, t, isrcs), model)
+        if src.isrc and bridge and not sure():
+            linked = bridge(src.isrc) - isrcs
+            isrcs |= linked
+            for code in sorted(linked)[:5]:
+                for t in dst.by_isrc(code):
+                    seen.setdefault(t.id, _learned(compare(src, t, isrcs), model))
+        if not sure():
             for q in _queries(src):
                 for t in dst.search(q):
-                    seen.setdefault(t.id, compare(src, t))
+                    seen.setdefault(t.id, _learned(compare(src, t, isrcs), model))
 
     elif isinstance(src, Album):
         if src.upc:

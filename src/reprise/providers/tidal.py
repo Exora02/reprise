@@ -7,7 +7,7 @@ import re
 import httpx
 
 from ..models import LIKED, Album, Artist, Playlist, Track
-from ._http import pace
+from ._http import oauth_tokens, pace
 
 REDIRECT_URI = "http://127.0.0.1:8766/callback"
 _BATCH = 20
@@ -123,7 +123,9 @@ class Tidal:
             "enable the playlists, collection, search and user scopes, and paste its credentials.")
     rate = 3.0
 
-    def __init__(self, client_id: str, client_secret: str = ""):
+    secrets = ("client_secret",)
+
+    def __init__(self, client_id: str, client_secret: str = "", tokens: dict | None = None):
         from minim.api import tidal
 
         cls = tidal.TIDALAPIClient
@@ -131,9 +133,13 @@ class Tidal:
             auth_flow="pkce", client_id=client_id, client_secret=client_secret or None,
             redirect_uri=REDIRECT_URI,
             scopes=cls.resolve_scopes(["playlists", "collection", "search", "user"]),
-            redirect_handler="http.server", open_browser=True,
+            redirect_handler="http.server", open_browser=True, store_tokens=False,
+            **{k: v for k, v in (tokens or {}).items() if v},
         )
         pace(self.c, self.rate)
+
+    def tokens(self) -> dict:
+        return oauth_tokens(self.c)
 
     def _all(self, fn, *args, **kw) -> dict:
         """Follow cursors; returns one merged JSON:API document."""

@@ -4,7 +4,7 @@ import base64
 import html
 
 from ..models import LIKED, Album, Artist, Playlist, Track
-from ._http import pace
+from ._http import oauth_tokens, pace
 
 REDIRECT_URI = "http://127.0.0.1:8766/callback"
 
@@ -77,15 +77,22 @@ class Spotify:
             f"{REDIRECT_URI}, and paste its Client ID. Development Mode needs a Premium owner and allows 5 users.")
     rate = 3.0  # requests per second; Spotify uses a rolling 30-second window
 
-    def __init__(self, client_id: str):
+    secrets: tuple[str, ...] = ()  # fields kept in the vault to reconnect
+
+    def __init__(self, client_id: str, tokens: dict | None = None):
         from minim.api import spotify
 
+        # Reprise keeps the tokens itself (system keychain), so Minim does not store them.
         self.c = spotify.SpotifyWebAPIClient(
             auth_flow="pkce", client_id=client_id, redirect_uri=REDIRECT_URI,
             scopes=spotify.SpotifyWebAPIClient.resolve_scopes(["playlists", "library", "follow", "images"]),
-            redirect_handler="http.server", open_browser=True,
+            redirect_handler="http.server", open_browser=True, store_tokens=False,
+            **{k: v for k, v in (tokens or {}).items() if v},
         )
         pace(self.c, self.rate)
+
+    def tokens(self) -> dict:
+        return oauth_tokens(self.c)
 
     def _pages(self, fn, *args, **kw) -> list[dict]:
         out, offset = [], 0

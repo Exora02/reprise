@@ -9,7 +9,9 @@ from typing import Protocol
 
 import httpx
 
+from . import learn
 from .matcher import Catalog, find
+from .musicbrainz import MusicBrainz
 from .models import ALBUMS, ARTISTS, LIKED, Album, Artist, Item, Match, Playlist, Track
 from .normalize import fold
 from .store import Store
@@ -59,9 +61,17 @@ def _learn(store: Store, src: Item, m: Match) -> None:
             store.learn_artist(src.service, aid, m.best.service, best_ids[fold(name)])
 
 
-def _match(store: Store, item: Item, src: Provider, dst: Provider) -> Match:
-    known = store.known_artist(item.service, item.id, dst.name) if isinstance(item, Artist) else None
-    return find(item, dst, store.prefs(), src_catalog=src, known_artist=known)
+def _matcher(store: Store, src: Provider, dst: Provider):
+    """One matching function per job: settings, MusicBrainz and the learned model are loaded once."""
+    prefs = store.prefs()
+    bridge = MusicBrainz(store) if prefs.musicbrainz else None
+    model = learn.load(store)
+
+    def match(item: Item) -> Match:
+        known = store.known_artist(item.service, item.id, dst.name) if isinstance(item, Artist) else None
+        return find(item, dst, prefs, src_catalog=src, known_artist=known, bridge=bridge, model=model)
+
+    return match
 
 
 def _finish_state(store: Store, job_id: int) -> str:
@@ -104,12 +114,13 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
         store.update_job(job_id, meta=json.dumps({"description": info.description, "covers": info.covers}))
     items = _list(src, job["src_playlist"])
     store.update_job(job_id, state="planning", total=len(items), done=0, error=None)
+    match = _matcher(store, src, dst)
     for pos, item in enumerate(items):
         mem = store.remembered(item, dst.name)
         if mem:
             m, by = mem
         else:
-            m, by = _match(store, item, src, dst), "auto"
+            m, by = match(item), "auto"
             item = m.source or item
             store.remember(item, dst.name, m, by)
             _learn(store, item, m)
@@ -122,8 +133,9 @@ def recheck(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
     """Search again for items that were missing or uncertain (catalogs change)."""
     todo = [i for i in store.items(job_id) if i["status"] != "matched" and i["decided_by"] == "auto"]
     store.update_job(job_id, state="planning", total=len(todo), done=0, error=None)
+    match = _matcher(store, src, dst)
     for n, it in enumerate(todo, 1):
-        m = _match(store, it["src"], src, dst)
+        m = match(it["src"])
         store.remember(it["src"], dst.name, m, "auto")
         _learn(store, it["src"], m)
         store.put_item(job_id, it["pos"], it["src"], m, "auto")
@@ -155,6 +167,7 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
     target, created, fresh = job["dst_playlist"], bool(job["created_playlist"]), False
     if job["src_playlist"] in LIBRARY:
         target = job["src_playlist"]
+    store.update_job(job_id, state="adding", total=len(ids), done=0, error=None)
     if target:
         existing = {x.id for x in _list(dst, target)}
         ids = [i for i in ids if i not in existing]
@@ -162,8 +175,10 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
         description = json.loads(job["meta"] or "{}").get("description") or ""
         target = dst.create_playlist(job["name"], description)
         created = fresh = True
-    store.update_job(job_id, dst_playlist=target, created_playlist=int(created))
-    _add(dst, target, ids)
+    store.update_job(job_id, dst_playlist=target, created_playlist=int(created), total=len(ids))
+    for k in range(0, len(ids), 100):  # in steps, so the page can show progress
+        _add(dst, target, ids[k:k + 100])
+        store.update_job(job_id, done=min(k + 100, len(ids)))
     if fresh:
         copy_details(store, job_id, dst)
     store.update_job(job_id, state="applied")
