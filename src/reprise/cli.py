@@ -4,7 +4,7 @@ import webbrowser
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="moover", description="Transfer playlists between streaming services.")
+    parser = argparse.ArgumentParser(prog="reprise", description="Transfer playlists between streaming services.")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
@@ -16,7 +16,7 @@ def main() -> None:
     url = f"http://127.0.0.1:{args.port}"
     if not args.no_browser:
         threading.Timer(1.0, webbrowser.open, (url,)).start()
-    print(f"moover running at {url}")
+    print(f"reprise running at {url}")
     uvicorn.run(build(), host="127.0.0.1", port=args.port, log_level="warning")
 
 

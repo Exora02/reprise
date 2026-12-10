@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import html
+
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ._http import pace
 
@@ -50,6 +53,14 @@ def parse_artist(a: dict) -> Artist | None:
     return Artist(service="spotify", id=a["id"], title=a["name"], url=_url(a, "artist"))
 
 
+def parse_playlist(p: dict) -> Playlist:
+    # Covers Spotify builds from album art live on mosaic.scdn.co: only custom covers are worth copying.
+    covers = tuple((i["url"], i.get("width") or 0) for i in p.get("images") or []
+                   if i.get("url") and "mosaic.scdn.co" not in i["url"])
+    return Playlist(p["id"], p["name"], (p.get("items") or p.get("tracks") or {}).get("total"),
+                    html.unescape(p.get("description") or ""), covers)
+
+
 def _item_track(item: dict) -> dict | None:
     # Playlist items moved from "track" to "item" in the February 2026 API changes; accept both.
     return item.get("item") or item.get("track")
@@ -71,7 +82,7 @@ class Spotify:
 
         self.c = spotify.SpotifyWebAPIClient(
             auth_flow="pkce", client_id=client_id, redirect_uri=REDIRECT_URI,
-            scopes=spotify.SpotifyWebAPIClient.resolve_scopes(["playlists", "library", "follow"]),
+            scopes=spotify.SpotifyWebAPIClient.resolve_scopes(["playlists", "library", "follow", "images"]),
             redirect_handler="http.server", open_browser=True,
         )
         pace(self.c, self.rate)
@@ -88,8 +99,10 @@ class Spotify:
     # Library
 
     def playlists(self) -> list[Playlist]:
-        return [Playlist(p["id"], p["name"], (p.get("items") or p.get("tracks") or {}).get("total"))
-                for p in self._pages(self.c.users.get_my_playlists)]
+        return [parse_playlist(p) for p in self._pages(self.c.users.get_my_playlists)]
+
+    def playlist(self, playlist_id: str) -> Playlist:
+        return parse_playlist(self.c.playlists.get_playlist(playlist_id, fields="id,name,description,images"))
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
         if playlist_id == LIKED:
@@ -160,6 +173,13 @@ class Spotify:
 
     def follow_artists(self, ids: list[str]) -> None:
         self._save("artist", ids)
+
+    cover_max_bytes = 190_000  # Spotify accepts up to 256 KB of base64 JPEG
+
+    def set_cover(self, playlist_id: str, jpeg: bytes) -> None:
+        # Minim's add_playlist_cover_image rejects small images and skips base64: call the endpoint directly.
+        self.c._request("PUT", f"playlists/{playlist_id}/images", content=base64.b64encode(jpeg),
+                        headers={"content-type": "image/jpeg"})
 
     def delete_playlist(self, playlist_id: str) -> None:
         self.c.playlists.unfollow_playlist(playlist_id)

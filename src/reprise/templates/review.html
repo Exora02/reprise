@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% macro dur(t) %}{% if t.duration %}{{ (t.duration // 60) | int }}:{{ "%02d" | format((t.duration % 60) | int) }}{% endif %}{% endmacro %}
+{% macro meta(x) %}{{ [x.artists | join(", "), x.album or "", x.year or "",
+  (x.tracks ~ " tracks") if x.tracks else ""] | select | join(" · ") }}{% endmacro %}
+{% macro tech(x) %}{{ [dur(x), x.quality_label, "explicit" if x.explicit else "", x.isrc or x.upc or ""] | select | join(" · ") }}{% endmacro %}
+{% macro choice(i, c) %}
+<label class="opt">
+  <input type="radio" name="pos_{{ i.pos }}" value="{{ c.item.id }}" {% if i.best and i.best.id == c.item.id %}checked{% endif %}>
+  <span class="grow">
+    <span class="t">{{ c.item.title }}{% if c.item.version %} ({{ c.item.version }}){% endif %}</span>
+    <span class="s">{{ meta(c.item) }}</span>
+    {% if c.item.albums %}<span class="s">Albums: {{ c.item.albums | join(", ") }}</span>{% endif %}
+    <span class="s mono">{{ tech(c.item) }}{% if tech(c.item) | trim %} · {% endif %}<a href="{{ c.item.url }}" target="_blank" rel="noopener">open</a></span>
+    {% if c.reasons %}<span class="s why">{{ c.reasons | join("; ") }}</span>{% endif %}
+  </span>
+  <span class="mono num dim">{{ "%.2f" | format(c.score) }}</span>
+</label>
+{% endmacro %}
+{% block body %}
+<p class="eyebrow">{{ job.name }}</p>
+<h1>To check</h1>
+{% if not items %}
+  <p class="lede">Nothing left to check.</p>
+  <p style="margin-top:24px"><a class="btn go" href="/jobs/{{ job.id }}">Back to the transfer</a></p>
+{% else %}
+<p class="lede">Reprise was not sure about {{ items | length }} item{{ "s" if items | length > 1 }}. Pick the right one or "no match". Your answers are kept for every future transfer.</p>
+<style>
+  .item { margin-top: 40px; }
+  .item > header { border: 0; padding-bottom: 12px; }
+  .opt { display: flex; gap: 14px; align-items: flex-start; padding: 14px 12px; border-bottom: 1px solid var(--rule); cursor: pointer; }
+  .opt input { margin-top: 3px; }
+  .opt:has(input:checked) { background: var(--raise); box-shadow: inset 2px 0 0 var(--accent); }
+  .why { color: var(--accent-ink); }
+  details.rej > summary { color: var(--dim); padding: 12px; font-size: 13.5px; }
+  details.rej > summary:hover { color: var(--text); }
+</style>
+<form method="post">
+  {% for i in items %}
+  <section class="item">
+    <header>
+      <span class="mono dim">{{ i.src.kind }} on {{ providers[job.src].label | lower }}</span>
+      <span class="t" style="font-size:18px;margin-top:4px">{{ i.src.title }}</span>
+      <span class="s">{{ meta(i.src) }}</span>
+      {% if i.src.albums %}<span class="s">Albums: {{ i.src.albums | join(", ") }}</span>{% endif %}
+      <span class="s mono">{{ tech(i.src) }}{% if i.src.url %}{% if tech(i.src) | trim %} · {% endif %}<a href="{{ i.src.url }}" target="_blank" rel="noopener">open</a>{% endif %}</span>
+    </header>
+    <div style="border-top:1px solid var(--rule)">
+      {% for c in i.candidates if c.score > 0 %}{{ choice(i, c) }}{% endfor %}
+      <label class="opt"><input type="radio" name="pos_{{ i.pos }}" value="none">
+        <span class="grow"><span class="t">No match</span><span class="s">Leave it out and list it as missing</span></span></label>
+      {% set rejected = i.candidates | selectattr("score", "le", 0) | list %}
+      {% if rejected %}<details class="rej"><summary>{{ rejected | length }} rejected candidate{{ "s" if rejected | length > 1 }}</summary>
+        {% for c in rejected %}{{ choice(i, c) }}{% endfor %}</details>{% endif %}
+    </div>
+  </section>
+  {% endfor %}
+  <div class="bar"><div class="wrap"><button class="btn go">Save answers</button></div></div>
+</form>
+{% endif %}
+{% endblock %}

@@ -2,7 +2,7 @@ import time
 
 import httpx
 
-from moover.providers._http import PacedTransport, Pacer
+from reprise.providers._http import PacedTransport, Pacer
 
 
 def test_retries_rate_limit_and_slows_down():

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from typing import Protocol
+
+import httpx
 
 from .matcher import Catalog, find
 from .models import ALBUMS, ARTISTS, LIKED, Album, Artist, Item, Match, Playlist, Track
@@ -65,9 +68,40 @@ def _finish_state(store: Store, job_id: int) -> str:
     return "review" if store.counts(job_id).get("review") else "ready"
 
 
+def _cover(covers: list, max_bytes: int) -> bytes | None:
+    """The largest JPEG cover that fits the destination's size limit."""
+    for url, _ in sorted(covers, key=lambda c: c[1] or 0, reverse=True):
+        data = httpx.get(url, timeout=20, follow_redirects=True).content
+        if data.startswith(b"\xff\xd8") and len(data) <= max_bytes:
+            return data
+    return None
+
+
+def copy_details(store: Store, job_id: int, dst: Provider) -> None:
+    """Copy the description (at creation) and the custom cover of the source playlist. Failures become notes."""
+    job = store.job(job_id)
+    covers = json.loads(job["meta"] or "{}").get("covers") or []
+    if not covers:
+        return
+    if not hasattr(dst, "set_cover"):
+        store.update_job(job_id, notes=f"{dst.label} does not support custom playlist covers.")
+        return
+    try:
+        jpeg = _cover(covers, dst.cover_max_bytes)
+        if jpeg is None:
+            store.update_job(job_id, notes="The cover was not copied: no JPEG small enough for the destination.")
+        else:
+            dst.set_cover(job["dst_playlist"], jpeg)
+    except Exception as e:  # the tracks are already there; a missing cover is not worth failing the transfer
+        store.update_job(job_id, notes=f"The cover was not copied: {type(e).__name__}: {e}")
+
+
 def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
     """Match every source item. Writes nothing to the destination service."""
     job = store.job(job_id)
+    if job["src_playlist"] not in LIBRARY and hasattr(src, "playlist"):
+        info = src.playlist(job["src_playlist"])
+        store.update_job(job_id, meta=json.dumps({"description": info.description, "covers": info.covers}))
     items = _list(src, job["src_playlist"])
     store.update_job(job_id, state="planning", total=len(items), done=0, error=None)
     for pos, item in enumerate(items):
@@ -118,17 +152,20 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
     ids = [i["best"].id for i in store.items(job_id, "matched")]
     if prefs.dedupe or job["src_playlist"] in LIBRARY:
         ids = list(dict.fromkeys(ids))
-    target, created = job["dst_playlist"], bool(job["created_playlist"])
+    target, created, fresh = job["dst_playlist"], bool(job["created_playlist"]), False
     if job["src_playlist"] in LIBRARY:
         target = job["src_playlist"]
     if target:
         existing = {x.id for x in _list(dst, target)}
         ids = [i for i in ids if i not in existing]
     else:
-        target = dst.create_playlist(job["name"], "Transferred with moover")
-        created = True
+        description = json.loads(job["meta"] or "{}").get("description") or ""
+        target = dst.create_playlist(job["name"], description)
+        created = fresh = True
     store.update_job(job_id, dst_playlist=target, created_playlist=int(created))
     _add(dst, target, ids)
+    if fresh:
+        copy_details(store, job_id, dst)
     store.update_job(job_id, state="applied")
     return len(ids)
 

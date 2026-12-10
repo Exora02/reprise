@@ -1,8 +1,8 @@
 """Golden cases for matching. Every past false match becomes a case here."""
 
-from moover.matcher import compare, find
-from moover.models import Prefs, Track
-from moover.normalize import parse_title
+from reprise.matcher import compare, find
+from reprise.models import Prefs, Track
+from reprise.normalize import parse_title
 
 
 def T(title, *artists, id="x", **kw):
@@ -127,8 +127,8 @@ def test_parse_title():
 
 # Albums
 
-from moover.matcher import compare_album  # noqa: E402
-from moover.models import Album, Artist  # noqa: E402
+from reprise.matcher import compare_album  # noqa: E402
+from reprise.models import Album, Artist  # noqa: E402
 
 
 def A(title, *artists, id="a", **kw):

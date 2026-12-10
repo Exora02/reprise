@@ -153,7 +153,7 @@ def build(store: Store | None = None, providers: dict | None = None) -> Starlett
     def report(request: Request):
         job_id = request.path_params["id"]
         return PlainTextResponse(transfer.report_csv(st, job_id), media_type="text/csv", headers={
-            "Content-Disposition": f'attachment; filename="moover-{job_id}.csv"'})
+            "Content-Disposition": f'attachment; filename="reprise-{job_id}.csv"'})
 
     async def settings(request: Request):
         if request.method == "POST":

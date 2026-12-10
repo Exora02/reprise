@@ -84,7 +84,7 @@ def _some(items) -> list:
 class Qobuz:
     name, label = "qobuz", "Qobuz"
     fields = [("username", "Email or username", "text"), ("password", "Password", "password")]
-    help = ("Qobuz has no public API: moover logs in like the Qobuz Web Player. Your password is sent to Qobuz "
+    help = ("Qobuz has no public API: reprise logs in like the Qobuz Web Player. Your password is sent to Qobuz "
             "only and never stored; the session token is kept locally by Minim. This may break or go against "
             "Qobuz's terms of service.")
     rate = 3.0
@@ -112,8 +112,13 @@ class Qobuz:
     # Library
 
     def playlists(self) -> list[Playlist]:
-        return [Playlist(str(p["id"]), p["name"], p.get("tracks_count"))
+        return [Playlist(str(p["id"]), p["name"], p.get("tracks_count"), p.get("description") or "")
                 for p in self._pages(self.c.playlists.get_my_playlists, "playlists")]
+
+    def playlist(self, playlist_id: str) -> Playlist:
+        # Qobuz builds playlist covers from album art and has no custom covers to copy.
+        p = self.c.playlists.get_playlist(playlist_id, limit=1)
+        return Playlist(str(p["id"]), p["name"], p.get("tracks_count"), p.get("description") or "")
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
         if playlist_id == LIKED:

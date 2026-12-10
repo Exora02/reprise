@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "moover-music"
+name = "reprise-music"
 version = "0.1.0"
 description = "Local, unlimited playlist transfer between Spotify, TIDAL and Qobuz that refuses wrong matches and picks the best quality."
 readme = "README.md"
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-moover = "moover.cli:main"
+reprise = "reprise.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "httpx2"]
@@ -28,4 +28,4 @@ dev = ["pytest>=8", "httpx2"]
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/moover"]
+packages = ["src/reprise"]

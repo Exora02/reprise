@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="eyebrow">{{ providers[src].label }} to {{ providers[dst].label }}</p>
+<h1>What should move?</h1>
+<p class="lede">Nothing is written yet. Reprise first matches everything and shows you the result.</p>
+<form method="post" action="/jobs">
+  <input type="hidden" name="src" value="{{ src }}"><input type="hidden" name="dst" value="{{ dst }}">
+
+  <h2>Library</h2>
+  <div class="rows">
+    {% for pid, label in library.items() %}
+    <label><input type="checkbox" name="playlist" value="{{ pid }}"><span class="grow t">{{ label }}</span></label>
+    {% endfor %}
+  </div>
+  <p class="note">Move songs before artists: an artist met on a matched song is recognized for sure.</p>
+
+  <h2 style="display:flex;justify-content:space-between;align-items:center">
+    Playlists <label class="dim" style="display:flex;gap:8px;align-items:center;font-weight:400">
+      <input type="checkbox" onclick="document.querySelectorAll('.pl input[name=playlist]').forEach(c => c.checked = this.checked)">all</label>
+  </h2>
+  <div class="rows pl">
+    {% for p in playlists %}
+    <label>
+      <input type="checkbox" name="playlist" value="{{ p.id }}">
+      <input type="hidden" name="name_{{ p.id }}" value="{{ p.name }}">
+      <span class="grow t">{{ p.name }}</span>
+      {% if p.count is not none %}<span class="end mono num dim">{{ p.count }}</span>{% endif %}
+    </label>
+    {% else %}<div class="dim">No playlists.</div>{% endfor %}
+  </div>
+  <div class="bar"><div class="wrap"><button class="btn go">Match selected</button></div></div>
+</form>
+{% endblock %}

@@ -86,6 +86,8 @@ class Playlist:
     id: str
     name: str
     count: int | None = None
+    description: str = ""
+    covers: tuple[tuple[str, int], ...] = ()  # custom cover image urls with their width (0 if unknown)
 
 
 @dataclass

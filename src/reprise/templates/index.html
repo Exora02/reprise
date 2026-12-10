@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block body %}
+{% set ready = connected.values() | select | list | length >= 2 %}
+<h1>Move your music</h1>
+<p class="lede">Playlists, liked songs, albums and artists. Reprise only adds what it is sure about, picks the best version, and asks you about the rest.</p>
+
+<form action="/playlists" class="pick">
+  <div><label class="f" for="src">From</label>
+    <select id="src" name="src">{% for n, p in providers.items() %}<option value="{{ n }}" {% if not connected[n] %}disabled{% endif %}>{{ p.label }}</option>{% endfor %}</select></div>
+  <div><label class="f" for="dst">To</label>
+    <select id="dst" name="dst">{% for n, p in providers.items() %}<option value="{{ n }}" {% if not connected[n] %}disabled{% endif %}>{{ p.label }}</option>{% endfor %}</select></div>
+  <button class="btn go" {% if not ready %}disabled{% endif %}>Continue</button>
+</form>
+{% if not ready %}<p class="note">Connect two services below first.</p>{% endif %}
+<style>
+  .pick { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; margin-top: 32px; }
+  @media (max-width: 600px) { .pick { grid-template-columns: 1fr 1fr; } .pick .btn { grid-column: 1 / -1; } }
+</style>
+<script>
+  const ok = [...document.querySelectorAll("#src option:not([disabled])")].map(o => o.value);
+  if (ok.length >= 2) { src.value = ok[0]; dst.value = ok[1]; }
+</script>
+
+{% if jobs %}
+<h2>History</h2>
+<div class="rows">
+  {% for j, c in jobs %}
+  <a href="/jobs/{{ j.id }}">
+    <span class="grow">
+      <span class="t">{{ j.name }}</span>
+      <span class="s">{{ providers[j.src].label }} to {{ providers[j.dst].label }}{% set label = {"queued": "waiting", "planning": "matching", "review": "to check", "applied": "added", "failed": "failed", "undone": "playlist deleted"} %}{% if label[j.state] %} · {{ label[j.state] }}{% endif %}</span>
+    </span>
+    <span class="end mono num">
+      <span class="st matched">{{ c.matched or 0 }} ✓</span>
+      {% if c.review %}&nbsp; <span class="st review">{{ c.review }} ?</span>{% endif %}
+      {% if c.missing %}&nbsp; <span class="st missing">{{ c.missing }} ×</span>{% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Services</h2>
+<div class="rows">
+  {% for name, p in providers.items() %}
+  {% if connected[name] %}
+  <div>
+    <span class="grow"><span class="t">{{ p.label }}</span></span>
+    <span class="mono dim">connected</span>
+    <form class="inline" method="post" action="/disconnect/{{ name }}"><button class="link">Disconnect</button></form>
+  </div>
+  {% else %}
+  <details {% if errors[name] %}open{% endif %} style="display:block">
+    <summary style="display:flex;align-items:center;gap:16px">
+      <span class="grow"><span class="t">{{ p.label }}</span></span>
+      <span class="link">Connect</span>
+    </summary>
+    <form method="post" action="/connect/{{ name }}" style="padding:12px 0 4px;max-width:480px">
+      <p class="dim" style="font-size:13.5px;margin-bottom:16px">{{ p.help }}</p>
+      {% for key, label, kind in p.fields %}
+        <label class="f" for="{{ name }}-{{ key }}">{{ label }}</label>
+        <input id="{{ name }}-{{ key }}" name="{{ key }}" type="{{ kind }}" autocomplete="off" required style="margin-bottom:12px">
+      {% endfor %}
+      <button class="btn go" style="margin-top:4px">Connect {{ p.label }}</button>
+    </form>
+    {% if errors[name] %}<p class="error" style="padding-bottom:8px">{{ errors[name] }}</p>{% endif %}
+  </details>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endblock %}

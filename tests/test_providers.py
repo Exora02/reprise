@@ -1,9 +1,9 @@
 """Parsers for each service's payloads (shapes from the Minim / service API docs)."""
 
-from moover.providers.qobuz import parse_track as qobuz
-from moover.providers.spotify import _item_track
-from moover.providers.spotify import parse_track as spotify
-from moover.providers.tidal import _duration, parse_tracks
+from reprise.providers.qobuz import parse_track as qobuz
+from reprise.providers.spotify import _item_track
+from reprise.providers.spotify import parse_track as spotify
+from reprise.providers.tidal import _duration, parse_tracks
 
 
 def test_spotify():
@@ -42,9 +42,9 @@ def test_qobuz():
 
 
 def test_albums_and_artists():
-    from moover.providers import qobuz as q
-    from moover.providers import spotify as s
-    from moover.providers import tidal as t
+    from reprise.providers import qobuz as q
+    from reprise.providers import spotify as s
+    from reprise.providers import tidal as t
 
     a = s.parse_album({"id": "1", "name": "Alb", "artists": [{"id": "x", "name": "A"}], "total_tracks": 10,
                        "release_date": "2001-03-12", "external_ids": {"upc": "123"}, "album_type": "album"})
@@ -64,3 +64,19 @@ def test_albums_and_artists():
                        "release_date_original": "2001-03-12", "maximum_bit_depth": 24, "maximum_sampling_rate": 96})
     assert (c.year, c.artist_ids, c.quality_label) == (2001, ("3",), "24/96")
     assert q.parse_artist({"id": 3, "name": {"display": "A"}}).title == "A"
+
+
+def test_playlist_details():
+    from reprise.providers import spotify as s
+    from reprise.providers import tidal as t
+
+    p = s.parse_playlist({"id": "1", "name": "Mix", "description": "Rock &amp; roll",
+                          "images": [{"url": "https://mosaic.scdn.co/640/x", "width": 640}]})
+    assert p.description == "Rock & roll" and p.covers == ()  # auto mosaic is not copied
+    p = s.parse_playlist({"id": "1", "name": "Mix", "images": [{"url": "https://i.scdn.co/image/ab67", "width": None}]})
+    assert p.covers == (("https://i.scdn.co/image/ab67", 0),)
+    doc = {"data": {"id": "u", "type": "playlists", "attributes": {"name": "Mix", "description": "d"},
+                    "relationships": {"coverArt": {"data": [{"id": "a", "type": "artworks"}]}}},
+           "included": [{"id": "a", "type": "artworks", "attributes": {
+               "files": [{"href": "https://r/1080.jpg", "meta": {"width": 1080, "height": 1080}}]}}]}
+    assert t.parse_playlist(doc).covers == (("https://r/1080.jpg", 1080),)

@@ -1,0 +1,125 @@
+{%- set logo -%}
+<svg class="mark" viewBox="0 0 20 24" aria-hidden="true">
+  <circle cx="4" cy="8.5" r="2.2" fill="var(--accent)"/><circle cx="4" cy="15.5" r="2.2" fill="var(--accent)"/>
+  <rect x="9" y="2" width="1.6" height="20" fill="currentColor"/><rect x="13.5" y="2" width="5" height="20" fill="currentColor"/>
+</svg>
+{%- endset -%}
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>{% block title %}reprise{% endblock %}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 24'%3E%3Ccircle cx='4' cy='8.5' r='2.2' fill='%23ec8603'/%3E%3Ccircle cx='4' cy='15.5' r='2.2' fill='%23ec8603'/%3E%3Crect x='9' y='2' width='1.6' height='20' fill='%23cfcfcf'/%3E%3Crect x='13.5' y='2' width='5' height='20' fill='%23cfcfcf'/%3E%3C/svg%3E">
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";</script>
+{% block head %}{% endblock %}
+<style>
+/* Palette: #ffffff #cfcfcf #6c6c6c #191919 #0b0b0b, accent #ec8603.
+   One personality: flat, 2px corners, hairline rules, orange only where something needs you. */
+:root, [data-theme=dark] {
+  --bg: #0b0b0b; --raise: #191919; --rule: #262626; --text: #ffffff; --soft: #cfcfcf; --dim: #6c6c6c;
+  --accent: #ec8603; --accent-ink: #ec8603; --on-accent: #0b0b0b; color-scheme: dark;
+}
+[data-theme=light] {
+  --bg: #ffffff; --raise: #f3f3f3; --rule: #e2e2e2; --text: #0b0b0b; --soft: #191919; --dim: #6c6c6c;
+  --accent: #ec8603; --accent-ink: #9a5200; --on-accent: #0b0b0b; color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+.mono, code, .num { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; font-size: 12.5px; letter-spacing: 0; }
+.num { font-variant-numeric: tabular-nums; }
+a { color: inherit; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+a.quiet { text-decoration: none; }
+a.quiet:hover { text-decoration: underline; }
+a:hover { text-decoration-color: currentColor; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 0 20px; }
+
+/* header */
+header { border-bottom: 1px solid var(--rule); }
+header .wrap { display: flex; align-items: center; gap: 24px; height: 56px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 17px; letter-spacing: -0.01em; color: var(--soft); }
+.mark { width: 17px; height: 20px; }
+header nav { display: flex; gap: 20px; margin-left: auto; align-items: center; }
+header nav a, header nav button { color: var(--dim); text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+header nav a:hover, header nav button:hover, header nav a[aria-current=page] { color: var(--text); }
+
+main.wrap { padding-top: 48px; padding-bottom: 120px; }
+h1 { font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+h2 { font-size: 13px; font-weight: 600; color: var(--soft); margin: 48px 0 8px; }
+.eyebrow { color: var(--dim); margin: 0 0 8px; }
+.lede { color: var(--dim); margin: 8px 0 0; max-width: 52ch; }
+p { margin: 0; }
+.dim { color: var(--dim); }
+.note { color: var(--dim); font-size: 13px; margin-top: 12px; }
+
+/* rows: the one list pattern used everywhere */
+.rows { border-top: 1px solid var(--rule); }
+.rows > * { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--rule); text-decoration: none; min-height: 52px; }
+.rows > a:hover .t, .rows > label:hover .t { text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.grow { flex: 1; min-width: 0; }
+.t { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.s { display: block; color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
+.end { margin-left: auto; text-align: right; white-space: nowrap; }
+
+/* controls: one height, one radius */
+input[type=text], input[type=password], input[type=number], select {
+  height: 40px; width: 100%; padding: 0 12px; border: 1px solid var(--rule); border-radius: 2px;
+  background: var(--raise); color: var(--text); font: inherit; }
+select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 18px, calc(100% - 12px) 18px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 32px; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; flex: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 16px; border-radius: 2px;
+  border: 1px solid var(--dim); background: transparent; color: var(--text); font: inherit; font-weight: 500; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.btn:hover { border-color: var(--soft); }
+.btn.go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.go:hover { filter: brightness(1.06); }
+.btn:disabled { opacity: .4; cursor: default; }
+.link { background: none; border: 0; padding: 0; font: inherit; color: var(--dim); cursor: pointer; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.link:hover { color: var(--text); text-decoration-color: currentColor; }
+.links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; }
+form.inline { display: inline; }
+label.f { display: block; color: var(--dim); font-size: 13px; margin: 0 0 6px; }
+
+/* status: a glyph and a word, never color alone */
+.st { white-space: nowrap; }
+.g { display: inline-block; width: 1.1em; text-align: center; flex: none; }
+.st.matched { color: var(--soft); }
+.st.review { color: var(--accent-ink); }
+.st.missing { color: var(--dim); }
+.q { color: var(--dim); }
+.q.hi { color: var(--accent-ink); }
+
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--rule);
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); }
+.bar .wrap { display: flex; justify-content: flex-end; gap: 12px; align-items: center; }
+.error { color: var(--accent-ink); overflow-wrap: anywhere; }
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+
+@media (max-width: 600px) {
+  .wrap { padding: 0 16px; }
+  main.wrap { padding-top: 32px; }
+  h1 { font-size: 24px; }
+  header nav { gap: 16px; }
+  .bar .wrap > .btn { flex: 1; }
+  .hide-sm { display: none !important; }
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="/">{{ logo }}reprise</a>
+  <nav>
+    <a href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>Transfers</a>
+    <a href="/settings" {% if request.url.path == "/settings" %}aria-current="page"{% endif %}>Settings</a>
+    <button type="button" class="mono" id="theme" onclick="const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); this.textContent = t === 'dark' ? 'light' : 'dark'">light</button>
+    <script>document.getElementById("theme").textContent = document.documentElement.dataset.theme === "dark" ? "light" : "dark";</script>
+  </nav>
+</div></header>
+<main class="wrap">{% block body %}{% endblock %}</main>
+</body>
+</html>

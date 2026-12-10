@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block head %}{% if job.state in ["queued", "planning"] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% set glyph = {"matched": "✓", "review": "?", "missing": "×"} %}
+{% set word = {"matched": "matched", "review": "to check", "missing": "missing"} %}
+{% block body %}
+<p class="eyebrow">{{ providers[job.src].label }} to {{ providers[job.dst].label }}</p>
+<h1>{{ job.name }}</h1>
+
+{% if job.state in ["queued", "planning"] %}
+  <p class="lede mono num">matching {{ job.done }} of {{ job.total or "…" }}</p>
+{% elif job.state == "applied" %}
+  <p class="lede">Done. Reprise added the matched items to {{ providers[job.dst].label }}.</p>
+{% endif %}
+{% if job.error %}<p class="error" style="margin-top:12px">{{ job.error }}</p>{% endif %}
+{% if job.notes %}<p class="note">{{ job.notes }}</p>{% endif %}
+
+<div class="stats">
+  {% for s in ["matched", "review", "missing"] %}
+  <a href="?status={{ s }}" {% if status == s %}aria-current="true"{% endif %}>
+    <b class="num">{{ counts[s] or 0 }}</b><span class="st {{ s }}">{{ glyph[s] }} {{ word[s] }}</span></a>
+  {% endfor %}
+</div>
+<style>
+  .stats { display: flex; gap: 40px; margin: 32px 0; }
+  .stats a { text-decoration: none; display: flex; flex-direction: column; gap: 2px; padding-bottom: 6px; border-bottom: 2px solid transparent; }
+  .stats a[aria-current=true] { border-color: var(--accent); }
+  .stats b { font-size: 32px; font-weight: 500; line-height: 1; letter-spacing: -0.02em; }
+  .tl > div { display: grid; grid-template-columns: 2rem 1fr 1fr; gap: 2px 20px; align-items: start; }
+  .tl .n { color: var(--dim); padding-top: 2px; }
+  .tl .m { display: flex; gap: 6px; align-items: baseline; }
+  @media (max-width: 600px) {
+    .stats { gap: 28px; }
+    .tl > div { grid-template-columns: 2rem 1fr; }
+    .tl .m { grid-column: 2; padding-top: 6px; }
+  }
+</style>
+
+{% if job.state not in ["queued", "planning"] %}
+<div style="display:flex;gap:12px;flex-wrap:wrap">
+  {% if counts.review %}<a class="btn go" href="/jobs/{{ job.id }}/review">Check {{ counts.review }} uncertain</a>{% endif %}
+  {% if job.state in ["ready", "review", "applied", "failed"] %}
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/apply">
+    <button class="btn {% if not counts.review and job.state != 'applied' %}go{% endif %}">
+      {% if job.state == "applied" or job.dst_playlist %}Add new items{% else %}Add {{ counts.matched or 0 }} to {{ providers[job.dst].label }}{% endif %}</button></form>
+  {% endif %}
+</div>
+{% if counts.review and job.state != "applied" %}<p class="note">Items to check are left out until you decide.</p>{% endif %}
+<div class="links">
+  {% if job.state in ["ready", "review", "applied", "failed"] %}
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck"><button class="link">Search missing again</button></form>
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/replan"><button class="link">Sync with source</button></form>
+  {% endif %}
+  <a class="link" href="/jobs/{{ job.id }}/report.csv">CSV report</a>
+  {% if job.state == "applied" and job.created_playlist %}
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/undo" onsubmit="return confirm('Delete the playlist Reprise created on {{ providers[job.dst].label }}?')"><button class="link">Delete created playlist</button></form>
+  {% endif %}
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/delete" onsubmit="return confirm('Forget this transfer? Nothing is deleted on the services.')"><button class="link">Forget</button></form>
+</div>
+{% endif %}
+
+<h2>{% if status %}{{ word[status] | capitalize }} · <a href="/jobs/{{ job.id }}" class="dim" style="font-weight:400">show all</a>{% else %}Tracklist{% endif %}</h2>
+<div class="rows tl">
+  {% for i in items %}
+  <div>
+    <span class="n mono num">{{ "%02d" | format(i.pos + 1) }}</span>
+    <span><span class="t">{{ i.src.title }}</span><span class="s">{{ i.src.artists | join(", ") or i.src.kind }}</span></span>
+    <span class="m">
+      <span class="mono g st {{ i.status }}" title="{{ word[i.status] }}{% if i.decided_by == 'user' %}, decided by you{% endif %}">{{ glyph[i.status] }}</span>
+      {% if i.best %}
+        <span class="grow"><a class="t quiet" href="{{ i.best.url }}" target="_blank" rel="noopener" style="font-weight:400;color:var(--soft)">{{ i.best.title }}{% if i.best.version %} ({{ i.best.version }}){% endif %}</a>
+          <span class="s mono">{{ [i.best.quality_label, "explicit" if i.best.explicit else "", "you chose" if i.decided_by == "user" else ""] | select | join(" · ") or "&nbsp;" | safe }}</span></span>
+      {% else %}
+        <span class="grow s">{% if i.decided_by == "user" %}no match, you chose{% elif i.candidates %}not on {{ providers[job.dst].label }} · closest is {{ i.candidates[0].item.title }}, {{ (i.candidates[0].reasons | first | default("")).split(":")[0] }}{% else %}not on {{ providers[job.dst].label }}{% endif %}</span>
+      {% endif %}
+    </span>
+  </div>
+  {% else %}<div class="dim">Nothing here.</div>{% endfor %}
+</div>
+{% endblock %}

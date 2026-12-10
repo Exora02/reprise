@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   src TEXT NOT NULL, src_playlist TEXT NOT NULL, name TEXT NOT NULL,
   dst TEXT NOT NULL, dst_playlist TEXT, created_playlist INTEGER NOT NULL DEFAULT 0,
   state TEXT NOT NULL DEFAULT 'planning', done INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
-  error TEXT, created_at TEXT NOT NULL
+  error TEXT, notes TEXT, meta TEXT, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS items (
   job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, pos INTEGER NOT NULL,
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 
 def data_dir() -> Path:
-    base = os.environ.get("MOOVER_HOME") or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "moover"
+    base = os.environ.get("REPRISE_HOME") or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "reprise"
     path = Path(base)
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -75,7 +75,7 @@ def _key(src: Item) -> str:
 
 class Store:
     def __init__(self, path: Path | str | None = None):
-        self.db = sqlite3.connect(path or data_dir() / "moover.db", check_same_thread=False)
+        self.db = sqlite3.connect(path or data_dir() / "reprise.db", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(_SCHEMA)

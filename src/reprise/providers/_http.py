@@ -1,7 +1,7 @@
 """Request pacing shared by all services.
 
 The goal is to never hit a rate limit rather than recover from one:
-- every request waits for its slot, so moover stays under a steady rate per service;
+- every request waits for its slot, so reprise stays under a steady rate per service;
 - on a 429 (or 502/503/504) it honors Retry-After, halves its rate, and retries;
 - after each success the rate creeps back up toward the ceiling (additive increase).
 """

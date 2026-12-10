@@ -16,9 +16,13 @@
 - [x] Followed artists: same name required, then evidence (artist ids learned from matched songs and albums, or album overlap); otherwise review with album samples
 - [x] Request pacing per service with Retry-After, multiplicative slow down and additive recovery
 - [x] Dark theme from the project palette, phone-first layout
-- [ ] Playlist description and cover image
+- [x] Playlist description and custom cover (Spotify and TIDAL; Qobuz has no custom covers)
 - [ ] Live test pass on real accounts for each service pair; fix adapter edge cases (pagination limits, batch sizes, real rate ceilings)
-- [ ] Undo for library transfers (remove only the albums/artists/songs moover added)
+- [ ] Undo for library transfers (remove only the albums/artists/songs Reprise added)
+
+## Upstream
+
+- [ ] Report to Minim: `add_playlist_cover_image` rejects images under 256 KB (inverted check) and sends raw bytes instead of base64. Reprise calls the endpoint directly for now.
 
 ## M3: smarter matching
 

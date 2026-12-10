@@ -4,9 +4,9 @@ import time
 
 from starlette.testclient import TestClient
 
-from moover.models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
-from moover.store import Store
-from moover.web import build
+from reprise.models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
+from reprise.store import Store
+from reprise.web import build
 
 
 def T(service, id, title, artist, isrc=None, **kw):
@@ -63,8 +63,20 @@ class Fake:
     def search(self, q):
         return self.catalog
 
+    def playlist(self, pid):
+        return Playlist(pid, pid, len(self.lists[pid]), "Summer & roads", (("https://img/small.jpg", 300),
+                                                                           ("https://img/big.jpg", 640)))
+
+    covers: dict = {}
+    descriptions: dict = {}
+    cover_max_bytes = 100
+
+    def set_cover(self, pid, jpeg):
+        self.covers[pid] = jpeg
+
     def create_playlist(self, name, description):
         self.lists[name] = []
+        self.descriptions[name] = description
         return name
 
     def add_tracks(self, pid, ids):
@@ -114,7 +126,9 @@ def wait(client, store, job_id, states=("ready", "review", "applied", "undone", 
     raise AssertionError(store.job(job_id)["state"])
 
 
-def test_full_flow(tmp_path):
+def test_full_flow(tmp_path, monkeypatch):
+    images = {"https://img/big.jpg": b"\xff\xd8" + b"x" * 500, "https://img/small.jpg": b"\xff\xd8small"}
+    monkeypatch.setattr("reprise.transfer.httpx.get", lambda url, **kw: type("R", (), {"content": images[url]}))
     store = Store(tmp_path / "t.db")
     c = TestClient(build(store, {"src": Src, "dst": Dst}))
     assert c.post("/connect/src", data={"token": "ok"}).status_code == 200
@@ -135,6 +149,8 @@ def test_full_flow(tmp_path):
     c.post("/jobs/1/apply")
     wait(c, store, 1, ("applied", "failed"))
     assert [t.id for t in Dst.lists["Mix"]] == ["a24", "o"]  # deduped, missing track not added
+    assert Dst.descriptions["Mix"] == "Summer & roads"
+    assert Dst.covers["Mix"] == images["https://img/small.jpg"]  # the big one exceeds the size limit
 
     # Sync again: a new source track is appended, nothing is duplicated, the review is remembered.
     Src.lists["Mix"].append(T("src", "5", "Song", "A", "ISRC1"))
@@ -166,7 +182,7 @@ def test_library_albums_and_artists(tmp_path):
     page = c.get("/playlists?src=src&dst=dst").text
     assert "Saved albums" in page and "Followed artists" in page
 
-    # Songs first: the matched song teaches moover that artist A is dst-A.
+    # Songs first: the matched song teaches reprise that artist A is dst-A.
     c.post("/jobs", data={"src": "src", "dst": "dst", "playlist": [LIKED, ALBUMS, ARTISTS]})
     for job_id in (1, 2, 3):
         wait(c, store, job_id)

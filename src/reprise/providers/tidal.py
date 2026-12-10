@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
+
+import httpx
 
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ._http import pace
@@ -35,7 +39,7 @@ class _Doc:
         self.inc = {(i["type"], i["id"]): i.get("attributes", {}) for i in resp.get("included", [])}
 
     def related(self, d: dict, rel: str) -> list[tuple[str, dict]]:
-        return [(r["id"], self.inc.get((rel, r["id"]), {}))
+        return [(r["id"], self.inc.get((r.get("type", rel), r["id"]), {}))
                 for r in d.get("relationships", {}).get(rel, {}).get("data", [])]
 
     def artists(self, d: dict) -> dict:
@@ -99,6 +103,15 @@ def parse_artists(resp: dict) -> list[Artist]:
     return out
 
 
+def parse_playlist(resp: dict) -> Playlist:
+    doc = _Doc(resp)
+    (d,) = doc.of_type("playlists")
+    a = d.get("attributes", {})
+    covers = tuple((f["href"], (f.get("meta") or {}).get("width", 0))
+                   for _, art in doc.related(d, "coverArt") for f in art.get("files", []) if f.get("href"))
+    return Playlist(str(d["id"]), a.get("name", ""), a.get("numberOfItems"), a.get("description") or "", covers)
+
+
 def _next(resp: dict) -> str | None:
     return (resp.get("links") or {}).get("meta", {}).get("nextCursor")
 
@@ -159,6 +172,9 @@ class Tidal:
                 for d in doc["data"] if d.get("type") == "playlists"
                 for a in [attrs.get(d["id"], d.get("attributes", {}))]]
 
+    def playlist(self, playlist_id: str) -> Playlist:
+        return parse_playlist(self.c.playlists.get_playlists(playlist_id, expand=["coverArt"]))
+
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
         if playlist_id == LIKED:
             doc = self._all(self.c.users.get_user_saved_tracks)
@@ -214,6 +230,20 @@ class Tidal:
 
     def follow_artists(self, ids: list[str]) -> None:
         self._chunks(self.c.users.follow_artists, ids)
+
+    cover_max_bytes = 20_000_000
+
+    def set_cover(self, playlist_id: str, jpeg: bytes) -> None:
+        """Create an artwork, upload the file to the link TIDAL returns, then attach it to the playlist."""
+        jsonapi = {"content-type": "application/vnd.api+json"}
+        md5 = base64.b64encode(hashlib.md5(jpeg).digest()).decode()  # format not documented; base64 as for S3
+        resp = self.c._request("POST", "artworks", headers=jsonapi, json={"data": {"type": "artworks", "attributes": {
+            "mediaType": "IMAGE", "sourceFile": {"md5Hash": md5, "size": len(jpeg)}}}}).json()["data"]
+        link = resp["attributes"]["sourceFile"]["uploadLink"]
+        httpx.request(link["meta"].get("method", "PUT"), link["href"], content=jpeg,
+                      headers=link["meta"].get("headers") or {}, timeout=60).raise_for_status()
+        self.c._request("PATCH", f"playlists/{playlist_id}/relationships/coverArt", headers=jsonapi,
+                        json={"data": [{"id": resp["id"], "type": "artworks"}]})
 
     def delete_playlist(self, playlist_id: str) -> None:
         self.c.playlists.delete_playlist(playlist_id)
