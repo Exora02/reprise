@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import time
 
-from ..models import LIKED, Album, Artist, Playlist, Track
+from ..models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
 from ._http import MAX_WAIT, Pacer, TooLongToWait, wait_text
 
 BIG = 100_000  # "everything" for ytmusicapi's library listings
@@ -138,6 +138,13 @@ class YouTubeMusic:
 
     def tokens(self) -> dict:
         return {}  # the headers are the login; they are kept as a secret
+
+    @classmethod
+    def link(cls, target: str) -> str:
+        """Where to see what Reprise added: the playlist, or the library section."""
+        library = {LIKED: "https://music.youtube.com/playlist?list=LM", ALBUMS: "https://music.youtube.com/library/albums",
+                   ARTISTS: "https://music.youtube.com/library/subscriptions"}
+        return library.get(target) or "https://music.youtube.com/playlist?list={}".format(target)
 
     # Library
 

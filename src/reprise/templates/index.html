@@ -59,7 +59,7 @@
     <form class="inline" method="post" action="/disconnect/{{ name }}"><button class="link">Disconnect</button></form>
   </div>
   {% else %}
-  <details {% if errors[name] %}open{% endif %} style="display:block">
+  <details id="svc-{{ name }}" {% if errors[name] or open_connect == name %}open{% endif %} style="display:block">
     <summary style="display:flex;align-items:center;gap:16px">
       <span class="grow"><span class="t">{{ p.label }}</span></span>
       <span class="link">Connect</span>
@@ -72,7 +72,8 @@
         <textarea id="{{ name }}-{{ key }}" name="{{ key }}" rows="6" required spellcheck="false" autocomplete="off"
           style="width:100%;margin-bottom:12px;padding:10px 12px;border:1px solid var(--rule);border-radius:2px;background:var(--raise);color:var(--text);font:12px/1.4 ui-monospace,Menlo,Consolas,monospace"></textarea>
         {% else %}
-        <input id="{{ name }}-{{ key }}" name="{{ key }}" type="{{ kind }}" autocomplete="off" required style="margin-bottom:12px">
+        <input id="{{ name }}-{{ key }}" name="{{ key }}" type="{{ kind }}" autocomplete="off" required style="margin-bottom:12px"
+          {% if kind == "text" and prefill[name][key] %}value="{{ prefill[name][key] }}"{% endif %}>
         {% endif %}
       {% endfor %}
       <button class="btn go" style="margin-top:4px">Connect {{ p.label }}</button>

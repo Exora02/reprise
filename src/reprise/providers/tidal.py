@@ -6,7 +6,7 @@ import re
 
 import httpx
 
-from ..models import LIKED, Album, Artist, Playlist, Track
+from ..models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
 from ..oauth import BrowserLogin
 from ._api import OAuthClient
 
@@ -180,6 +180,13 @@ class Tidal(BrowserLogin):
 
     def _albums(self, ids: list[str]) -> list[Album]:
         return self._hydrate(ids, "albums", parse_albums, ["artists"])
+
+    @classmethod
+    def link(cls, target: str) -> str:
+        """Where to see what Reprise added: the playlist, or the library section."""
+        library = {LIKED: "https://tidal.com/my-collection/tracks", ALBUMS: "https://tidal.com/my-collection/albums",
+                   ARTISTS: "https://tidal.com/my-collection/artists"}
+        return library.get(target) or "https://tidal.com/browse/playlist/{}".format(target)
 
     # Library
 

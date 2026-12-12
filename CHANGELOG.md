@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.6.0 (2026-12-12)
+
+### Added
+- A clear ending: "Added 412 to TIDAL. 3 were already there.", what was left out and why, and an "Open on TIDAL" button to the playlist or library section.
+- Progress in the browser tab title ("230/1200 · Road trip"), so a long transfer can run in the background.
+- Errors that come with their fix: "Reconnect Spotify" when a login cannot be renewed (keeps your Client ID), and the Spotify "user not registered" case explained with a link to the dashboard.
+- Login failures in plain words: declined, expired code, unknown Client ID, refused redirect address.
+
 ## 0.5.0 (2026-12-12)
 
 ### Added

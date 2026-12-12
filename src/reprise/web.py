@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import queue
 import threading
@@ -51,6 +52,39 @@ class LocalOnly:
             if not ok:
                 return await PlainTextResponse("Blocked: Reprise only answers its own pages.", 403)(scope, receive, send)
         await self.app(scope, receive, send)
+
+
+def explain_login_error(e: Exception, label: str) -> str:
+    """Plain words for the usual login failures."""
+    text = str(e)
+    low = text.lower()
+    if "access_denied" in low or "denied" in low:
+        return f"You declined on {label}'s page. Press Connect to try again."
+    if "invalid_grant" in low or "expired" in low:
+        return "That login took too long or was already used. Press Connect again."
+    if "invalid_client" in low or "client id" in low:
+        return f"{label} does not know this Client ID. Copy it again from your app's settings, then Connect."
+    if "redirect" in low:
+        return f"{label} refused the redirect address. In your app's settings it must be exactly the one shown above."
+    return f"{type(e).__name__}: {text}"
+
+
+def remedy(error: str | None, job, providers: dict) -> dict | None:
+    """What to do about a transfer error, with a button when one fix is obvious."""
+    if not error:
+        return None
+    low = error.lower()
+    names = [n for n in (job["src"], job["dst"]) if n in providers]
+    name = next((n for n in names if n in low or providers[n].label.lower() in low), job["dst"])
+    label = providers[name].label if name in providers else name
+    if any(k in low for k in ("needs a new login", "is not connected", "could not be renewed", "401")):
+        return {"text": f"Your {label} login has to be renewed.", "button": f"Reconnect {label}",
+                "action": f"/reconnect/{name}"}
+    if name == "spotify" and "403" in error and any(k in low for k in ("registered", "developer", "forbidden")):
+        return {"text": "This Spotify account is not allowed in your Spotify app. Open your app at "
+                        "developer.spotify.com/dashboard, then User Management, and add this account's email.",
+                "link": "https://developer.spotify.com/dashboard"}
+    return None
 
 
 class App:
@@ -164,7 +198,8 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         today = {n: st.requests_today(n) for n in app.providers}
         addable = [j["id"] for j, c in jobs if j["state"] in ("ready", "review") and c.get("matched")]
         return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs, paused=paused,
-                    today=today, addable=addable,
+                    today=today, addable=addable, open_connect=request.query_params.get("connect"),
+                    prefill={n: st.get_setting(f"prefill.{n}") or {} for n in app.providers},
                     vault=app.vault.where, redirect=f"http://127.0.0.1:{request.url.port or 8765}/callback")
 
     async def finish_connect(name: str, kwargs: dict, tokens: dict | None = None) -> None:
@@ -188,8 +223,8 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
                 return RedirectResponse(url, status_code=303)
             await finish_connect(name, kwargs)
         except Exception as e:
-            app.errors[name] = f"{type(e).__name__}: {e}"
-        return back("/")
+            app.errors[name] = explain_login_error(e, cls.label)
+        return back(f"/?connect={name}")
 
     async def callback(request: Request, name: str | None = None):
         q = dict(request.query_params)
@@ -202,7 +237,8 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             kwargs, tokens = await run_in_threadpool(app.providers[name].finish_login, q, ctx)
             await finish_connect(name, kwargs, tokens)
         except Exception as e:
-            app.errors[name] = f"{type(e).__name__}: {e}"
+            app.errors[name] = explain_login_error(e, app.providers[name].label)
+            return back(f"/?connect={name}")
         return back("/")
 
     def disconnect(request: Request):
@@ -211,6 +247,15 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         st.delete_setting(f"conn.{name}")
         app.vault.delete(name)
         return back("/")
+
+    def reconnect(request: Request):
+        """Forget the login but keep what you typed (the Client ID), and open the connect form again."""
+        name = request.path_params["name"]
+        st.set_setting(f"prefill.{name}", st.get_setting(f"conn.{name}") or {})
+        app.clients.pop(name, None)
+        st.delete_setting(f"conn.{name}")
+        app.vault.delete(name)
+        return back(f"/?connect={name}#svc-{name}")
 
     def playlists(request: Request):
         src, dst = request.query_params["src"], request.query_params["dst"]
@@ -255,7 +300,11 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         query = request.query_params.get("q", "").strip()
         number, offset = paging(request, 100)
         items, total = st.item_page(job_id, status, query, 100, offset)
+        provider = app.providers.get(j["dst"])
+        result = json.loads(j["result"]) if j["result"] else None
+        link = provider.link(j["dst_playlist"]) if result and j["dst_playlist"] and hasattr(provider, "link") else None
         return page(request, "job.html", job=j, counts=st.counts(job_id), items=items, status=status, q=query,
+                    result=result, link=link, fix=remedy(j["error"], j, app.providers),
                     pager={"page": number, "per": 100, "total": total, "base": without_page(request)},
                     here=str(request.url.path) + ("?" + request.url.query if request.url.query else ""))
 
@@ -370,6 +419,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/", index),
         Route("/connect/{name}", connect, methods=["POST"]),
         Route("/disconnect/{name}", disconnect, methods=["POST"]),
+        Route("/reconnect/{name}", reconnect, methods=["POST"]),
         Route("/callback", callback),
         Route("/playlists", playlists),
         Route("/jobs", create_jobs, methods=["POST"]),

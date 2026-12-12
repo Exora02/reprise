@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   src TEXT NOT NULL, src_playlist TEXT NOT NULL, name TEXT NOT NULL,
   dst TEXT NOT NULL, dst_playlist TEXT, created_playlist INTEGER NOT NULL DEFAULT 0,
   state TEXT NOT NULL DEFAULT 'planning', done INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
-  error TEXT, notes TEXT, meta TEXT, created_at TEXT NOT NULL
+  error TEXT, notes TEXT, meta TEXT, result TEXT, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS items (
   job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, pos INTEGER NOT NULL,
@@ -94,7 +94,7 @@ class Store:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(_SCHEMA)
         # Columns added after the first release: add them to existing databases.
-        for table, column in (("jobs", "notes"), ("jobs", "meta"), ("items", "note")):
+        for table, column in (("jobs", "notes"), ("jobs", "meta"), ("items", "note"), ("jobs", "result")):
             if column not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
         self.lock = threading.Lock()

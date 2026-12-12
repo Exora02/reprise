@@ -250,3 +250,41 @@ def test_adding_works_while_the_source_is_paused(tmp_path, monkeypatch):
     assert wait(c, store, 1, ("applied", "failed"))["state"] == "applied"
     c.post("/jobs/1/replan")
     assert "asked Reprise to wait" in store.job(1)["error"]  # re-reading the source is refused
+
+
+def test_clear_ending_and_errors_with_a_fix(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+
+    from reprise.web import build, explain_login_error, remedy
+    from test_transfer import Dst, Src, wait
+
+    monkeypatch.setattr(Src, "lists", {"Mix": [T("src", "1", "Song", "A", "ISRC1"), T("src", "2", "Oiseau", "Django")]})
+    monkeypatch.setattr(Dst, "lists", {})
+    monkeypatch.setattr(Dst, "link", classmethod(lambda cls, target: f"https://dst.example/{target}"), raising=False)
+    store = Store(tmp_path / "t.db")
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
+    c.post("/connect/src", data={"token": "ok"})
+    c.post("/connect/dst", data={"token": "ok"})
+    c.post("/jobs", data={"src": "src", "dst": "dst", "playlist": "Mix", "name_Mix": "Mix"})
+    wait(c, store, 1)
+    c.post("/jobs/1/apply")
+    wait(c, store, 1, ("applied", "failed"))
+    page = c.get("/jobs/1").text
+    assert "Added 1 to Destination." in page and "1 missing" in page
+    assert 'href="https://dst.example/Mix"' in page and "<title>✓ Mix · reprise</title>" in page
+
+    job = {"src": "spotify", "dst": "tidal", "error": ""}
+    providers = {"spotify": type("S", (), {"label": "Spotify"}), "tidal": type("T", (), {"label": "TIDAL"})}
+    fix = remedy("ApiError: 401 the login expired and could not be renewed", job, providers)
+    assert fix["action"] == "/reconnect/tidal" and fix["button"] == "Reconnect TIDAL"
+    fix = remedy("Stopped: Spotify refused the request (403). Details: 403 Forbidden Check settings on "
+                 "developer.spotify.com/dashboard, the user may not be registered.", job, providers)
+    assert "User Management" in fix["text"]
+    assert remedy("ValueError: something else", job, providers) is None
+    assert "declined" in explain_login_error(RuntimeError("access_denied"), "Spotify")
+
+    # Reconnect keeps what was typed and opens the form again
+    store.set_setting("conn.dst", {"token": "ok"})
+    c.post("/reconnect/dst")
+    home = c.get("/?connect=dst").text
+    assert 'id="svc-dst" open' in home and 'value="ok"' in home

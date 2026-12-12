@@ -269,6 +269,7 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
     """Write matched items to the destination, skipping what is already there. Returns how many were added."""
     job, prefs = store.job(job_id), store.prefs()
     picks = [i["best"] for i in store.items(job_id, "matched")]
+    matched = len(picks)
     if prefs.dedupe or job["src_playlist"] in LIBRARY:
         picks = _unique(picks)
     target, created, fresh = job["dst_playlist"], bool(job["created_playlist"]), False
@@ -294,7 +295,10 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
         store.update_job(job_id, done=min(k + 100, len(ids)))
     if fresh:
         copy_details(store, job_id, dst)
-    store.update_job(job_id, state="applied")
+    counts = store.counts(job_id)
+    store.update_job(job_id, state="applied", result=json.dumps({
+        "added": len(ids), "already": matched - len(ids), "missing": counts.get("missing", 0),
+        "review": counts.get("review", 0)}))
     return len(ids)
 
 

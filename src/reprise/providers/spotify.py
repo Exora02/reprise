@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import html
 
-from ..models import LIKED, Album, Artist, Playlist, Track
+from ..models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
 from ..oauth import BrowserLogin
 from ._api import ApiError, OAuthClient
 
@@ -99,6 +99,13 @@ class Spotify(BrowserLogin):
             offset += 50
             if not page.get("next"):
                 return out
+
+    @classmethod
+    def link(cls, target: str) -> str:
+        """Where to see what Reprise added: the playlist, or the library section."""
+        library = {LIKED: "https://open.spotify.com/collection/tracks", ALBUMS: "https://open.spotify.com/collection/albums",
+                   ARTISTS: "https://open.spotify.com/collection/artists"}
+        return library.get(target) or "https://open.spotify.com/playlist/{}".format(target)
 
     # Library
 

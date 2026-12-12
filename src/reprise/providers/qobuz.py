@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from ..models import LIKED, Album, Artist, Playlist, Track
+from ..models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
 from ._api import Client
 
 
@@ -160,6 +160,13 @@ class Qobuz:
             more = page.get("has_more") if "has_more" in page else offset < page.get("total", 0)
             if not items or not more:
                 return out
+
+    @classmethod
+    def link(cls, target: str) -> str:
+        """Where to see what Reprise added: the playlist, or the library section."""
+        library = {LIKED: "https://play.qobuz.com/user/library/favorites/tracks", ALBUMS: "https://play.qobuz.com/user/library/favorites/albums",
+                   ARTISTS: "https://play.qobuz.com/user/library/favorites/artists"}
+        return library.get(target) or "https://play.qobuz.com/playlist/{}".format(target)
 
     # Library
 

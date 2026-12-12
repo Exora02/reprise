@@ -2,6 +2,7 @@
 {% from "macros.html" import pager as paging %}
 {% set running = job.state in ["queued", "planning", "adding", "stopping"] %}
 {% set done = job.state in ["ready", "review", "applied", "failed", "interrupted", "stopped"] %}
+{% block title %}{% if running and job.total %}{{ job.done }}/{{ job.total }} · {% elif job.state == "applied" %}✓ {% endif %}{{ job.name }} · reprise{% endblock %}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
 {% set glyph = {"matched": "✓", "review": "?", "missing": "×"} %}
 {% set word = {"matched": "matched", "review": "to check", "missing": "missing"} %}
@@ -16,13 +17,26 @@
 {% elif job.state == "stopping" %}
   <p class="lede">Stopping after the current step…</p>
 {% elif job.state == "applied" %}
-  <p class="lede">Done. Reprise added the matched items to {{ providers[job.dst].label }}.</p>
+  {% set dst = providers[job.dst].label %}
+  {% if result %}
+  <p class="lede" style="color:var(--text)">Added {{ result.added }} to {{ dst }}.
+    {%- if result.already %} {{ result.already }} {{ "was" if result.already == 1 else "were" }} already there.{% endif %}</p>
+  {% if result.missing or result.review %}<p class="note" style="margin-top:6px">Left out:
+    {{ [(result.missing ~ " missing") if result.missing else "", (result.review ~ " still to check") if result.review else ""] | select | join(" and ") }}.
+    Answer or find them, then add again: only the new ones are added.</p>{% endif %}
+  {% else %}<p class="lede">Done. Reprise added the matched items to {{ dst }}.</p>{% endif %}
+  {% if link %}<p style="margin-top:16px"><a class="btn go" href="{{ link }}" target="_blank" rel="noopener">Open on {{ dst }} ↗</a></p>{% endif %}
 {% elif job.state == "interrupted" %}
   <p class="lede">Interrupted: Reprise was closed before this transfer finished. Start again to resume; answers and matches already found are kept.</p>
 {% elif job.state == "stopped" %}
   <p class="lede">Stopped. Start again to resume; matches already found are kept.</p>
 {% endif %}
-{% if job.error %}<p class="error" style="margin-top:12px">{{ job.error }}</p>{% endif %}
+{% if job.error %}<p class="error" style="margin-top:12px">{{ job.error }}</p>
+  {% if fix %}<div class="fixit"><p>{{ fix.text }}</p>
+    {% if fix.action %}<form method="post" action="{{ fix.action }}"><button class="btn go">{{ fix.button }}</button></form>{% endif %}
+    {% if fix.link %}<a class="btn" href="{{ fix.link }}" target="_blank" rel="noopener">Open the dashboard ↗</a>{% endif %}</div>
+  <style>.fixit { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; } .fixit p { flex-basis: 100%; }</style>{% endif %}
+{% endif %}
 {% if job.notes %}<p class="note">{{ job.notes }}</p>{% endif %}
 
 <div class="stats">
