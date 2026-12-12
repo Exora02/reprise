@@ -24,12 +24,7 @@
 
 ## Upstream
 
-- [ ] Report to Minim: `add_playlist_cover_image` rejects images under 256 KB (inverted check) and sends raw bytes instead of base64. Reprise calls the endpoint directly for now.
-- [ ] Report to Minim: `TIDALAPIClient._request` renews the token before every request (`if True or ...`). Reprise uses a subclass for now.
-- [ ] Report to Minim: Qobuz "password" flow fails since Qobuz retired user/login (401 "User authentication is required"). Reprise runs the qobuz.com OAuth login itself.
-- [ ] Report to Minim: TIDAL `tracks.get_tracks(isrcs=...)` builds `filter[isrc]` but never sends it (`params=params` missing). Reprise calls `_get_resources` itself.
-- [ ] Report to Minim: TIDAL search uses the query as a path id; the current API wants GET /searchResults?filter[query]=... (INVALID_RESOURCE_ID otherwise). Reprise calls it directly.
-- [ ] Report to Minim: Spotify client rejects `http://127.0.0.1` redirect URIs, which Spotify allows for loopback. Reprise runs the login itself for now.
+- Minim was replaced in 0.4.0 by Reprise's own client. While it was used, 11 bugs were worked around (Spotify http redirect, cover upload; TIDAL token renewal on every request, ISRC filter dropped, old search, collection writes, barcode lookup, playlist deletion path; Qobuz password login, playlist creation, favorites type). They could still be reported to Minim, with the user's OK.
 
 ## M3: smarter matching
 
@@ -50,8 +45,8 @@
 
 ## Next
 
-- [ ] Replace Minim with Reprise's own clients (7 known Minim bugs worked around; unreleased dependency blocks PyPI)
-- [ ] Publish on PyPI with Trusted Publishing (needs the user to add a pending publisher on pypi.org)
+- [x] Replace Minim with Reprise's own client (0.4.0)
+- [ ] Publish on PyPI: the release workflow is ready; needs the pending publisher on pypi.org, then a GitHub Release
 
 ## M4: reach
 

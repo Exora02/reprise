@@ -21,7 +21,7 @@ def tidal_with(handler):
             return httpx.Response(200, json={"data": {"id": "1", "type": "users", "attributes": {"country": "BE"}}})
         return handler(request)
 
-    t.c._client._transport = httpx.MockTransport(with_profile)
+    t.api.http._transport = httpx.MockTransport(with_profile)
     return t
 
 

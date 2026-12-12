@@ -4,14 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "reprise-music"
-version = "0.3.1"
+version = "0.4.0"
 description = "Local, unlimited transfer of playlists, liked songs, albums and artists between Spotify, TIDAL, Qobuz and YouTube Music. Refuses wrong matches, picks the best version."
 readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = [
-  # Minim 2.0 is not on PyPI yet; pinned to a reviewed commit of its dev branch.
-  "minim @ git+https://github.com/bbye98/minim@9b1c809784f55003e007547e7ef6e814f671a9aa",
+  "httpx>=0.27",
   "starlette>=0.40",
   "jinja2>=3.1",
   "python-multipart>=0.0.9",
@@ -26,9 +25,6 @@ reprise = "reprise.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "httpx2"]
-
-[tool.hatch.metadata]
-allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/reprise"]

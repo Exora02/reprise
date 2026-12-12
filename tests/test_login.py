@@ -60,35 +60,39 @@ def test_browser_login(tmp_path, monkeypatch):
     c.get(f"/callback?error=access_denied&state={state}")
 
 
-def test_tidal_renews_the_token_only_when_expired(monkeypatch):
-    from reprise.providers.tidal import _client_class
+def test_tokens_are_renewed_only_when_expired_or_refused(monkeypatch):
+    from reprise.providers._api import OAuthClient
 
     renewals = []
-    monkeypatch.setattr(httpx, "post", lambda url, **kw: renewals.append(url) or httpx.Response(
-        200, json={"access_token": "NEW", "token_type": "Bearer", "expires_in": 3600},
-        request=httpx.Request("POST", url)))
-    from reprise.providers.tidal import Tidal
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: renewals.append(kw["data"]) or httpx.Response(
+        200, json={"access_token": f"NEW{len(renewals)}", "expires_in": 3600}, request=httpx.Request("POST", url)))
+    soon = (datetime.now() + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    api = OAuthClient("https://api.example/v2/", 100, "https://auth.example/token", "cid",
+                      {"access_token": "AT", "refresh_token": "RT", "expires_at": soon})
+    seen = []
 
-    client = _client_class()(auth_flow="pkce", client_id="id", redirect_uri="https://127.0.0.1/unused",
-                             store_tokens=False, scopes=Tidal.oauth["scopes"], access_token="AT", refresh_token="RT",
-                             expires_at=(datetime.now() + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    client._client._transport = httpx.MockTransport(
-        lambda r: httpx.Response(200, json={"data": {"id": "1", "type": "users", "attributes": {"country": "BE"}}}))
-    client._request("GET", "tracks")
-    client._request("GET", "tracks")
-    assert renewals == []  # Minim 2.0-dev would have renewed twice here
-    client._expires_at = datetime.now() - timedelta(seconds=1)
-    client._request("GET", "tracks")
-    assert len(renewals) == 1
+    def handler(request):
+        seen.append(request.headers["authorization"])
+        if request.url.path.endswith("/expired-for-the-server"):
+            return httpx.Response(401 if len(seen) == 3 else 200, json={})
+        return httpx.Response(200, json={"ok": True})
+
+    api.http._transport = httpx.MockTransport(handler)
+    assert api.get("tracks") == {"ok": True} and api.get("tracks") == {"ok": True}
+    assert renewals == [] and seen == ["Bearer AT", "Bearer AT"]  # a valid token is not renewed
+    api.get("expired-for-the-server")  # a 401: renewed once, then retried
+    assert renewals[0] == {"grant_type": "refresh_token", "refresh_token": "RT", "client_id": "cid"}
+    assert seen[-1] == "Bearer NEW1"
+    api.expires_at = datetime.now() - timedelta(seconds=1)  # expired: renewed before the request
+    api.get("tracks")
+    assert len(renewals) == 2 and seen[-1] == "Bearer NEW2"
+    assert api.tokens()["access_token"] == "NEW2" and api.tokens()["refresh_token"] == "RT"
 
 
 def test_qobuz_login_through_qobuz_com(tmp_path, monkeypatch):
-    from minim.api.qobuz import PrivateQobuzAPIClient
-
     from reprise.providers.qobuz import Qobuz
 
-    monkeypatch.setattr(PrivateQobuzAPIClient, "_resolve_app_credentials",
-                        classmethod(lambda cls: ("123456789", "privkey", ["secret"])))
+    monkeypatch.setattr("reprise.providers.qobuz.web_player_credentials", lambda: ("123456789", "privkey"))
     exchanged = []
 
     def fake_get(url, params, headers, timeout):

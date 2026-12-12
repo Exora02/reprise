@@ -101,7 +101,7 @@ Your answers are stored and reused, so Reprise never asks the same question twic
 | Playlist cover | copied | copied | not possible, Qobuz builds its own | not possible |
 | Audio quality shown | not in the API | Lossless, Hi-Res, Atmos | exact bit depth and sample rate | one quality for all |
 | ISRC codes | yes | yes | yes | no: matched by title, artists, length |
-| API | official | official | unofficial (web player) | unofficial ([ytmusicapi](https://github.com/sigma67/ytmusicapi)) |
+| API | official | official | unofficial (web player) | unofficial (through [ytmusicapi](https://github.com/sigma67/ytmusicapi)) |
 
 YouTube Music has no ISRC codes, so tracks to or from it are matched by title, artists, length and album. Expect a few more items to check. Search keeps official songs, not music videos or uploads.
 
@@ -192,7 +192,7 @@ src/reprise/
   musicbrainz.py other ISRCs of the same recording (opt-in)
   vault.py       system keychain for logins
   transfer.py    dry run, review, apply, sync
-  providers/     Spotify, TIDAL, Qobuz and YouTube Music adapters, request pacing
+  providers/     Spotify, TIDAL, Qobuz and YouTube Music adapters, API client, request pacing
   web.py         local web interface
 tests/           golden matching cases, adapters, end-to-end with fake services
 ```
@@ -201,6 +201,6 @@ The roadmap is in [PLAN.md](PLAN.md).
 
 ## Credits and license
 
-Reprise talks to the services through [Minim](https://github.com/bbye98/minim) by Benjamin Ye, and to YouTube Music through [ytmusicapi](https://github.com/sigma67/ytmusicapi) by sigma67.
+Reprise talks to Spotify, TIDAL and Qobuz with its own small client (`providers/_api.py`), and to YouTube Music through [ytmusicapi](https://github.com/sigma67/ytmusicapi) by sigma67. Versions before 0.4.0 used [Minim](https://github.com/bbye98/minim) by Benjamin Ye, which showed the way to many of these endpoints.
 
 Released under the [GPL-3.0](LICENSE) or later. Reprise is not affiliated with Spotify, TIDAL, Qobuz or YouTube.

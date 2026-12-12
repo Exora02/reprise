@@ -3,16 +3,16 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
-from datetime import datetime
 
 import httpx
 
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ..oauth import BrowserLogin
-from ._http import oauth_tokens, pace
+from ._api import OAuthClient
 
-_UNUSED_REDIRECT = "https://127.0.0.1/unused"  # Reprise runs the login itself (oauth.py); never visited
-_BATCH = 20
+_BATCH = 20  # ids per hydration request
+_WRITE_BATCH = 50  # the API's maximum per relationship write
+_JSONAPI = {"Content-Type": "application/vnd.api+json"}
 
 
 def _duration(s: str | None) -> float | None:
@@ -118,38 +118,6 @@ def _next(resp: dict) -> str | None:
     return (resp.get("links") or {}).get("meta", {}).get("nextCursor")
 
 
-_CLIENT = None
-
-
-def _client_class():
-    """Minim's TIDAL client, with one fix: Minim 2.0-dev renews the token before every request
-    (`if True or ...` in TIDALAPIClient._request), doubling traffic to TIDAL's login server.
-    This version renews only when the token has expired, or once after a 401."""
-    global _CLIENT
-    if _CLIENT is None:
-        from minim.api.tidal import TIDALAPIClient
-
-        class Client(TIDALAPIClient):
-            def _request(self, method, endpoint, /, *, retry=True, **kwargs):
-                if self._expires_at and datetime.now() > self._expires_at:
-                    self._refresh_access_token()
-                resp = self._client.request(method, endpoint, **kwargs)
-                if 200 <= resp.status_code < 300:
-                    return resp
-                if resp.status_code == 401 and retry:
-                    self._refresh_access_token()
-                    return self._request(method, endpoint, retry=False, **kwargs)
-                try:
-                    err = resp.json()["errors"][0]
-                    detail = f"({err.get('code')}) {err.get('detail')}"
-                except Exception:
-                    detail = resp.text[:200]
-                raise RuntimeError(f"{resp.status_code} {resp.reason_phrase} {detail}")
-
-        _CLIENT = Client
-    return _CLIENT
-
-
 class Tidal(BrowserLogin):
     name, label = "tidal", "TIDAL"
     fields = [("client_id", "Client ID", "text")]
@@ -159,27 +127,36 @@ class Tidal(BrowserLogin):
              "scopes": ["collection.read", "collection.write", "playlists.read", "playlists.write",
                         "search.read", "user.read"]}
     rate = 3.0
-
     secrets: tuple[str, ...] = ()
 
     def __init__(self, client_id: str, tokens: dict | None = None):
         if not (tokens or {}).get("access_token"):
             raise LookupError("TIDAL needs a new login")
-        self.c = _client_class()(
-            auth_flow="pkce", client_id=client_id, redirect_uri=_UNUSED_REDIRECT, store_tokens=False,
-            scopes=self.oauth["scopes"],
-            **{k: v for k, v in tokens.items() if v},
-        )
-        self.pacer = pace(self.c, self.rate)
+        self.api = OAuthClient("https://openapi.tidal.com/v2/", self.rate, self.oauth["token"], client_id, tokens)
+        self.pacer = self.api.pacer
+        self._country: str | None = None
 
     def tokens(self) -> dict:
-        return oauth_tokens(self.c)
+        return self.api.tokens()
 
-    def _all(self, fn, *args, **kw) -> dict:
+    @property
+    def country(self) -> str:
+        """Catalog answers depend on the account's country; read once."""
+        if self._country is None:
+            me = self.api.get("users/me").get("data") or {}
+            self._country = (me.get("attributes") or {}).get("country") or "US"
+        return self._country
+
+    def _get(self, path: str, **params) -> dict:
+        if path.startswith("userCollection"):  # these endpoints take no country (TIDAL API spec)
+            return self.api.get(path, **params)
+        return self.api.get(path, countryCode=self.country, **params)
+
+    def _all(self, path: str, **params) -> dict:
         """Follow cursors; returns one merged JSON:API document."""
         data, included, cursor = [], [], None
         while True:
-            resp = fn(*args, cursor=cursor, **kw)
+            resp = self._get(path, **params, **({"page[cursor]": cursor} if cursor else {}))
             data += resp.get("data", [])
             included += resp.get("included", [])
             cursor = _next(resp)
@@ -190,61 +167,54 @@ class Tidal(BrowserLogin):
     def _ids(doc: dict, kind: str) -> list[str]:
         return [str(d["id"]) for d in doc.get("data", []) if d.get("type") == kind]
 
-    def _hydrate(self, ids: list[str], fn, parse, expand: list[str]) -> list:
+    def _hydrate(self, ids: list[str], kind: str, parse, include: list[str]) -> list:
         """Full objects for ids, in the same order, fetched in batches."""
         found: dict = {}
         for k in range(0, len(ids), _BATCH):
-            found.update((x.id, x) for x in parse(fn(ids[k:k + _BATCH], expand=expand)))
+            found.update((x.id, x) for x in parse(self._get(kind, **{"filter[id]": ids[k:k + _BATCH]},
+                                                            include=include)))
         return [found[i] for i in ids if i in found]
 
     def _tracks(self, ids: list[str]) -> list[Track]:
-        return self._hydrate(ids, self.c.tracks.get_tracks, parse_tracks, ["albums", "artists"])
+        return self._hydrate(ids, "tracks", parse_tracks, ["albums", "artists"])
 
     def _albums(self, ids: list[str]) -> list[Album]:
-        return self._hydrate(ids, self.c.albums.get_albums, parse_albums, ["artists"])
+        return self._hydrate(ids, "albums", parse_albums, ["artists"])
 
     # Library
 
     def playlists(self) -> list[Playlist]:
-        doc = self._all(self.c.users.get_user_followed_playlists, include_metadata=True)
+        doc = self._all("userCollectionPlaylists/me/relationships/items", include="items")
         attrs = {i["id"]: i.get("attributes", {}) for i in doc["included"] if i.get("type") == "playlists"}
         return [Playlist(d["id"], a.get("name", d["id"]), a.get("numberOfItems"))
                 for d in doc["data"] if d.get("type") == "playlists"
                 for a in [attrs.get(d["id"], d.get("attributes", {}))]]
 
     def playlist(self, playlist_id: str) -> Playlist:
-        return parse_playlist(self.c.playlists.get_playlists(playlist_id, expand=["coverArt"]))
+        return parse_playlist(self._get(f"playlists/{playlist_id}", include=["coverArt"]))
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
-        if playlist_id == LIKED:
-            doc = self._all(self.c.users.get_user_saved_tracks)
-        else:
-            doc = self._all(self.c.playlists.get_playlist_items, playlist_id)
-        return self._tracks(self._ids(doc, "tracks"))
+        path = ("userCollectionTracks/me/relationships/items" if playlist_id == LIKED
+                else f"playlists/{playlist_id}/relationships/items")
+        return self._tracks(self._ids(self._all(path), "tracks"))
 
     def saved_albums(self) -> list[Album]:
-        return self._albums(self._ids(self._all(self.c.users.get_user_saved_albums), "albums"))
+        return self._albums(self._ids(self._all("userCollectionAlbums/me/relationships/items"), "albums"))
 
     def followed_artists(self) -> list[Artist]:
-        return parse_artists(self._all(self.c.users.get_user_followed_artists, include_metadata=True))
+        return parse_artists(self._all("userCollectionArtists/me/relationships/items", include="items"))
 
     # Catalog
 
     def by_isrc(self, isrc: str) -> list[Track]:
-        # Minim's get_tracks builds filter[isrc] but never sends it (TIDAL answers "At least one filter is
-        # required"), so call the lower-level function with the filter, as its get_albums does.
-        return parse_tracks(self.c.tracks._get_resources(
-            "tracks", None, expand=["albums", "artists"], params={"filter[isrc]": isrc.strip().upper()}))
+        return parse_tracks(self._get("tracks", **{"filter[isrc]": isrc.strip().upper()}, include=["albums", "artists"]))
 
     def _search(self, query: str, kind: str) -> tuple[list[str], dict]:
-        """TIDAL search: GET /searchResults?filter[query]=... returns result resources whose relationships
-        list the matching ids. (Minim still uses the query as a path id, which TIDAL rejects with
-        INVALID_RESOURCE_ID.) Returns (ids in relevance order, the raw document for included resources)."""
+        """TIDAL search: GET /searchResults?filter[query]=... returns result resources whose relationships list
+        the matching ids. Returns (ids in relevance order, the raw document for included resources)."""
         if not query.strip():
             return [], {}  # TIDAL answers "At least one filter is required" to an empty search
-        params = {"filter[query]": query.strip(), "include": kind}
-        self.c._resolve_country_code(None, params)
-        doc = self.c._request("GET", "searchResults", params=params).json()
+        doc = self._get("searchResults", **{"filter[query]": query.strip()}, include=kind)
         data = doc.get("data") or []
         ids = [r["id"] for d in (data if isinstance(data, list) else [data])
                for r in d.get("relationships", {}).get(kind, {}).get("data", []) if r.get("type") == kind]
@@ -255,7 +225,7 @@ class Tidal(BrowserLogin):
 
     def by_upc(self, upc: str) -> list[Album]:
         codes = list(dict.fromkeys([upc, upc.lstrip("0"), upc.zfill(13)]))
-        return parse_albums(self.c.albums.get_albums(barcodes=codes, expand=["artists"]))
+        return parse_albums(self._get("albums", **{"filter[barcodeId]": codes}, include=["artists"]))
 
     def search_albums(self, query: str) -> list[Album]:
         return self._albums(self._search(query, "albums")[0])
@@ -267,43 +237,44 @@ class Tidal(BrowserLogin):
         return [found[i] for i in ids if i in found]
 
     def artist_albums(self, artist_id: str) -> list[str]:
-        doc = _Doc(self.c.artists.get_artist_albums(artist_id, include_metadata=True))
+        doc = _Doc(self._get(f"artists/{artist_id}/relationships/albums", include="albums"))
         return [a.get("title", "") for (kind, _), a in doc.inc.items() if kind == "albums"]
 
     # Writes
 
     def create_playlist(self, name: str, description: str) -> str:
-        return self.c.playlists.create_playlist(name, description=description, public=False)["data"]["id"]
+        body = {"data": {"type": "playlists",
+                         "attributes": {"name": name[:250], "description": description[:500], "accessType": "UNLISTED"}}}
+        return self.api.request("POST", "playlists", json=body, headers=_JSONAPI)["data"]["id"]
 
-    def _chunks(self, fn, ids: list) -> None:
-        for k in range(0, len(ids), _BATCH):
-            fn(ids[k:k + _BATCH])
+    def _relate(self, path: str, kind: str, ids: list[str], meta: dict | None = None) -> None:
+        for k in range(0, len(ids), _WRITE_BATCH):
+            body = {"data": [{"id": i, "type": kind} for i in ids[k:k + _WRITE_BATCH]], **({"meta": meta} if meta else {})}
+            self.api.request("POST", path, json=body, headers=_JSONAPI)
 
     def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
         if playlist_id == LIKED:
-            return self._chunks(self.c.users.save_tracks, track_ids)
-        self._chunks(lambda c: self.c.playlists.add_playlist_items(playlist_id, [(i, "tracks") for i in c]),
-                     track_ids)
+            return self._relate("userCollectionTracks/me/relationships/items", "tracks", track_ids)
+        self._relate(f"playlists/{playlist_id}/relationships/items", "tracks", track_ids, {"onDuplicates": "SKIP"})
 
     def save_albums(self, ids: list[str]) -> None:
-        self._chunks(self.c.users.save_albums, ids)
+        self._relate("userCollectionAlbums/me/relationships/items", "albums", ids)
 
     def follow_artists(self, ids: list[str]) -> None:
-        self._chunks(self.c.users.follow_artists, ids)
+        self._relate("userCollectionArtists/me/relationships/items", "artists", ids)
 
     cover_max_bytes = 20_000_000
 
     def set_cover(self, playlist_id: str, jpeg: bytes) -> None:
         """Create an artwork, upload the file to the link TIDAL returns, then attach it to the playlist."""
-        jsonapi = {"content-type": "application/vnd.api+json"}
         md5 = base64.b64encode(hashlib.md5(jpeg).digest()).decode()  # format not documented; base64 as for S3
-        resp = self.c._request("POST", "artworks", headers=jsonapi, json={"data": {"type": "artworks", "attributes": {
-            "mediaType": "IMAGE", "sourceFile": {"md5Hash": md5, "size": len(jpeg)}}}}).json()["data"]
-        link = resp["attributes"]["sourceFile"]["uploadLink"]
+        art = self.api.request("POST", "artworks", headers=_JSONAPI, json={"data": {"type": "artworks", "attributes": {
+            "mediaType": "IMAGE", "sourceFile": {"md5Hash": md5, "size": len(jpeg)}}}})["data"]
+        link = art["attributes"]["sourceFile"]["uploadLink"]
         httpx.request(link["meta"].get("method", "PUT"), link["href"], content=jpeg,
                       headers=link["meta"].get("headers") or {}, timeout=60).raise_for_status()
-        self.c._request("PATCH", f"playlists/{playlist_id}/relationships/coverArt", headers=jsonapi,
-                        json={"data": [{"id": resp["id"], "type": "artworks"}]})
+        self.api.request("PATCH", f"playlists/{playlist_id}/relationships/coverArt", headers=_JSONAPI,
+                         json={"data": [{"id": art["id"], "type": "artworks"}]})
 
     def delete_playlist(self, playlist_id: str) -> None:
-        self.c.playlists.delete_playlist(playlist_id)
+        self.api.request("DELETE", f"playlists/{playlist_id}")

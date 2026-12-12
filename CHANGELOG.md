@@ -2,6 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.4.0 (2026-12-12)
+
+### Changed
+- Spotify, TIDAL and Qobuz now go through Reprise's own small API client instead of Minim. Same logins, same saved data: nothing to redo.
+- Reprise is now a standard Python package (no Git dependency), ready for PyPI.
+
+### Fixed
+- Writing to TIDAL: liked songs, saved albums and followed artists (Minim crashed before sending), album lookup by barcode, and playlist deletion, using the endpoints of TIDAL's API specification.
+- Creating a Qobuz playlist (Minim crashed); Qobuz favorites are now listed by type.
+
 ## 0.3.1 (2026-12-12)
 
 ### Fixed

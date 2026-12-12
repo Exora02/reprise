@@ -8,13 +8,14 @@ traded for a session token, the same way the Qobuz web player does it."""
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import httpx
 
 from ..models import LIKED, Album, Artist, Playlist, Track
-from ._http import pace
+from ._api import Client
 
 
 def _name(n) -> str:
@@ -88,6 +89,19 @@ def _some(items) -> list:
     return [x for x in items if x]
 
 
+def web_player_credentials() -> tuple[str, str]:
+    """The Qobuz web player's app id and OAuth private key, read from its public JavaScript bundle."""
+    with httpx.Client(base_url="https://play.qobuz.com", follow_redirects=True, timeout=30) as web:
+        bundle_path = re.search(r"/resources/[^\"'<>\s]+/bundle\.js", web.get("login").text)
+        if not bundle_path:
+            raise RuntimeError("The Qobuz web player changed: its bundle.js was not found.")
+        bundle = web.get(bundle_path.group(0)).text
+    keys = re.search(r'production:\{api:\{appId:"([^"]+)",appSecret.*?privateKey:\s*"([^"]+)"', bundle, re.S)
+    if not keys:
+        raise RuntimeError("The Qobuz web player changed: its app id was not found.")
+    return keys.group(1), keys.group(2)
+
+
 class Qobuz:
     name, label = "qobuz", "Qobuz"
     fields: list = []  # nothing to type: the login happens on qobuz.com
@@ -97,17 +111,13 @@ class Qobuz:
     # Qobuz returns to the root URL with ?code_autorisation=..., like the qobuz-dl login that is known to work.
     callback = "/"
     AUTH_URL = "https://www.qobuz.com/signin/oauth"
-    API_URL = "https://www.qobuz.com/api.json/0.2"
+    API_URL = "https://www.qobuz.com/api.json/0.2/"
     rate = 3.0
-
     secrets: tuple[str, ...] = ()
 
     @classmethod
     def start_login(cls, form: dict, port: int) -> tuple[str, dict]:
-        from minim.api.qobuz import PrivateQobuzAPIClient
-
-        # The web player's app id and OAuth private key, read from its public JavaScript bundle.
-        app_id, private_key, _ = PrivateQobuzAPIClient._resolve_app_credentials()
+        app_id, private_key = web_player_credentials()
         redirect = f"http://127.0.0.1:{port}{cls.callback}"
         url = f"{cls.AUTH_URL}?{urlencode({'ext_app_id': app_id, 'redirect_url': redirect})}"
         return url, {"app_id": app_id, "private_key": private_key}
@@ -117,7 +127,7 @@ class Qobuz:
         code = query.get("code_autorisation") or query.get("code")
         if not code:
             raise RuntimeError("Qobuz did not send a login code back.")
-        resp = httpx.get(f"{cls.API_URL}/oauth/callback", timeout=30, headers={"X-App-Id": ctx["app_id"]},
+        resp = httpx.get(f"{cls.API_URL}oauth/callback", timeout=30, headers={"X-App-Id": ctx["app_id"]},
                          params={"code": code, "private_key": ctx["private_key"], "app_id": ctx["app_id"]})
         if resp.status_code >= 400:
             raise RuntimeError(f"{resp.status_code} from Qobuz: {resp.text[:300]}")
@@ -128,23 +138,21 @@ class Qobuz:
         return {"app_id": ctx["app_id"]}, {"user_auth_token": token}
 
     def __init__(self, app_id: str = "", tokens: dict | None = None):
-        from minim.api import qobuz
-
         token = (tokens or {}).get("user_auth_token")
         if not token:
             raise LookupError("Qobuz needs a new login")
-        # With the app id known, Minim does not fetch the web player bundle again.
-        self.c = qobuz.PrivateQobuzAPIClient(auth_flow="password", credential_handler="kwargs", app_id=app_id or None,
-                                             store_tokens=False, user_auth_token=token)
-        self.pacer = pace(self.c, self.rate)
+        self.token = token
+        self.api = Client(self.API_URL, self.rate, headers={
+            "X-App-Id": app_id or web_player_credentials()[0], "X-User-Auth-Token": token})
+        self.pacer = self.api.pacer
 
     def tokens(self) -> dict:
-        return {"user_auth_token": self.c._client.headers.get("x-user-auth-token")}
+        return {"user_auth_token": self.token}
 
-    def _pages(self, fn, key: str | None, *args, **kw) -> list[dict]:
+    def _pages(self, path: str, key: str | None, **params) -> list[dict]:
         out, offset = [], 0
         while True:
-            resp = fn(*args, limit=50, offset=offset, **kw)
+            resp = self.api.get(path, limit=50, offset=offset, **params)
             page = resp.get(key, {}) if key else resp
             items = page.get("items", [])
             out += items
@@ -157,24 +165,25 @@ class Qobuz:
 
     def playlists(self) -> list[Playlist]:
         return [Playlist(str(p["id"]), p["name"], p.get("tracks_count"), p.get("description") or "")
-                for p in self._pages(self.c.playlists.get_my_playlists, "playlists")]
+                for p in self._pages("playlist/getUserPlaylists", "playlists")]
 
     def playlist(self, playlist_id: str) -> Playlist:
         # Qobuz builds playlist covers from album art and has no custom covers to copy.
-        p = self.c.playlists.get_playlist(playlist_id, limit=1)
+        p = self.api.get("playlist/get", playlist_id=playlist_id, limit=1)
         return Playlist(str(p["id"]), p["name"], p.get("tracks_count"), p.get("description") or "")
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
         if playlist_id == LIKED:
-            return _some(map(parse_track, self._pages(self.c.tracks.get_my_saved_tracks, "tracks")))
-        items = self._pages(self.c.playlists.get_playlist, "tracks", playlist_id, expand="tracks")
+            items = self._pages("favorite/getUserFavorites", "tracks", type="tracks")
+        else:
+            items = self._pages("playlist/get", "tracks", playlist_id=playlist_id, extra="tracks")
         return _some(map(parse_track, items))
 
     def saved_albums(self) -> list[Album]:
-        return _some(map(parse_album, self._pages(self.c.albums.get_my_saved_albums, "albums")))
+        return _some(map(parse_album, self._pages("favorite/getUserFavorites", "albums", type="albums")))
 
     def followed_artists(self) -> list[Artist]:
-        return _some(map(parse_artist, self._pages(self.c.artists.get_my_followed_artists, "artists")))
+        return _some(map(parse_artist, self._pages("favorite/getUserFavorites", "artists", type="artists")))
 
     # Catalog
 
@@ -182,40 +191,43 @@ class Qobuz:
         return [t for t in self.search(isrc) if t.isrc and t.isrc.upper() == isrc.upper()]
 
     def search(self, query: str) -> list[Track]:
-        return _some(map(parse_track, self.c.search.search_tracks(query, limit=10).get("tracks", {}).get("items", [])))
+        return _some(map(parse_track, self.api.get("track/search", query=query, limit=10).get("tracks", {}).get("items", [])))
 
     def by_upc(self, upc: str) -> list[Album]:
         return [a for a in self.search_albums(upc) if (a.upc or "").lstrip("0") == upc.lstrip("0")]
 
     def search_albums(self, query: str) -> list[Album]:
-        return _some(map(parse_album, self.c.search.search_albums(query, limit=10).get("albums", {}).get("items", [])))
+        return _some(map(parse_album, self.api.get("album/search", query=query, limit=10).get("albums", {}).get("items", [])))
 
     def search_artists(self, query: str) -> list[Artist]:
-        return _some(map(parse_artist,
-                         self.c.search.search_artists(query, limit=10).get("artists", {}).get("items", [])))
+        found = self.api.get("artist/search", query=query, limit=10).get("artists", {}).get("items", [])
+        return _some(map(parse_artist, found))
 
     def artist_albums(self, artist_id: str) -> list[str]:
-        return [a.get("title", "") for a in self.c.artists.get_artist_releases(artist_id, limit=50).get("items", [])]
+        return [a.get("title", "") for a in self.api.get("artist/getReleasesGrid", artist_id=artist_id, limit=50).get("items", [])]
 
     # Writes
 
     def create_playlist(self, name: str, description: str) -> str:
-        return str(self.c.playlists.create_playlist(name, description=description, public=False)["id"])
-
-    def _chunks(self, fn, ids: list[str]) -> None:
-        for k in range(0, len(ids), 50):
-            fn(ids[k:k + 50])
+        made = self.api.request("POST", "playlist/create", data={
+            "name": name, "description": description, "is_public": "false", "is_collaborative": "false"})
+        return str(made["id"])
 
     def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
-        if playlist_id == LIKED:
-            return self._chunks(self.c.tracks.save_tracks, track_ids)
-        self._chunks(lambda c: self.c.playlists.add_playlist_tracks(playlist_id, c), track_ids)
+        for k in range(0, len(track_ids), 50):
+            ids = ",".join(track_ids[k:k + 50])
+            if playlist_id == LIKED:
+                self.api.request("POST", "favorite/create", data={"track_ids": ids})
+            else:
+                self.api.request("POST", "playlist/addTracks", params={"playlist_id": playlist_id, "track_ids": ids})
 
     def save_albums(self, ids: list[str]) -> None:
-        self._chunks(self.c.albums.save_albums, ids)
+        for k in range(0, len(ids), 50):
+            self.api.request("POST", "favorite/create", data={"album_ids": ",".join(ids[k:k + 50])})
 
     def follow_artists(self, ids: list[str]) -> None:
-        self._chunks(self.c.artists.follow_artists, ids)
+        for k in range(0, len(ids), 50):
+            self.api.request("POST", "favorite/create", data={"artist_ids": ",".join(ids[k:k + 50])})
 
     def delete_playlist(self, playlist_id: str) -> None:
-        self.c.playlists.delete_playlist(playlist_id)
+        self.api.request("POST", "playlist/delete", data={"playlist_id": playlist_id})

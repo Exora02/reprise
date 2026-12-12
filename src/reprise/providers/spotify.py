@@ -5,11 +5,8 @@ import html
 
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ..oauth import BrowserLogin
-from ._http import oauth_tokens, pace
+from ._api import ApiError, OAuthClient
 
-# Minim insists on an https redirect URI, though Reprise runs the login itself (see oauth.py) and
-# only hands over finished tokens. This placeholder is never visited.
-_UNUSED_REDIRECT = "https://127.0.0.1/unused"
 
 
 def _artists(obj: dict) -> dict:
@@ -77,35 +74,27 @@ class Spotify(BrowserLogin):
     name, label = "spotify", "Spotify"
     fields = [("client_id", "Client ID", "text")]
     help = ("Create an app at developer.spotify.com/dashboard (Web API), add the redirect URI {redirect}, "
-            "and paste its Client ID. Development Mode needs a Premium owner and allows 5 users.")
+            "and paste its Client ID. Personal apps need a Premium owner and allow 5 users.")
     oauth = {"authorize": "https://accounts.spotify.com/authorize", "token": "https://accounts.spotify.com/api/token",
              "scopes": ["playlist-read-private", "playlist-read-collaborative", "playlist-modify-private",
                         "playlist-modify-public", "user-library-read", "user-library-modify", "user-follow-read",
                         "user-follow-modify", "ugc-image-upload"]}
     rate = 3.0  # requests per second; Spotify uses a rolling 30-second window
-
     secrets: tuple[str, ...] = ()  # fields kept in the vault to reconnect
 
     def __init__(self, client_id: str, tokens: dict | None = None):
-        from minim.api import spotify
-
         if not (tokens or {}).get("access_token"):
             raise LookupError("Spotify needs a new login")
-        # Reprise keeps the tokens itself (system keychain), so Minim does not store them.
-        self.c = spotify.SpotifyWebAPIClient(
-            auth_flow="pkce", client_id=client_id, redirect_uri=_UNUSED_REDIRECT, store_tokens=False,
-            scopes=self.oauth["scopes"],
-            **{k: v for k, v in tokens.items() if v},
-        )
-        self.pacer = pace(self.c, self.rate)
+        self.api = OAuthClient("https://api.spotify.com/v1/", self.rate, self.oauth["token"], client_id, tokens)
+        self.pacer = self.api.pacer
 
     def tokens(self) -> dict:
-        return oauth_tokens(self.c)
+        return self.api.tokens()
 
-    def _pages(self, fn, *args, **kw) -> list[dict]:
+    def _pages(self, path: str, **params) -> list[dict]:
         out, offset = [], 0
         while True:
-            page = fn(*args, limit=50, offset=offset, **kw)
+            page = self.api.get(path, limit=50, offset=offset, **params)
             out += page.get("items", [])
             offset += 50
             if not page.get("next"):
@@ -114,25 +103,22 @@ class Spotify(BrowserLogin):
     # Library
 
     def playlists(self) -> list[Playlist]:
-        return [parse_playlist(p) for p in self._pages(self.c.users.get_my_playlists)]
+        return [parse_playlist(p) for p in self._pages("me/playlists")]
 
     def playlist(self, playlist_id: str) -> Playlist:
-        return parse_playlist(self.c.playlists.get_playlist(playlist_id, fields="id,name,description,images"))
+        return parse_playlist(self.api.get(f"playlists/{playlist_id}", fields="id,name,description,images"))
 
     def playlist_tracks(self, playlist_id: str) -> list[Track]:
-        if playlist_id == LIKED:
-            items = self._pages(self.c.users.get_my_saved_tracks)
-        else:
-            items = self._pages(self.c.playlists.get_playlist_items, playlist_id)
+        items = self._pages("me/tracks" if playlist_id == LIKED else f"playlists/{playlist_id}/items")
         return _some(parse_track(_item_track(i)) for i in items)
 
     def saved_albums(self) -> list[Album]:
-        return _some(parse_album(i.get("album")) for i in self._pages(self.c.users.get_my_saved_albums))
+        return _some(parse_album(i.get("album")) for i in self._pages("me/albums"))
 
     def followed_artists(self) -> list[Artist]:
         out, cursor = [], None
         while True:
-            page = self.c.users.get_my_followed_artists(limit=50, cursor=cursor).get("artists", {})
+            page = self.api.get("me/following", type="artist", limit=50, after=cursor).get("artists", {})
             out += _some(map(parse_artist, page.get("items", [])))
             cursor = (page.get("cursors") or {}).get("after")
             if not page.get("next") or not cursor:
@@ -141,7 +127,7 @@ class Spotify(BrowserLogin):
     # Catalog
 
     def _search(self, q: str, kind: str) -> list[dict]:
-        return self.c.search.search(q, kind, limit=10).get(f"{kind}s", {}).get("items", [])
+        return self.api.get("search", q=q, type=kind, limit=10).get(f"{kind}s", {}).get("items", [])
 
     def by_isrc(self, isrc: str) -> list[Track]:
         found = _some(map(parse_track, self._search(f"isrc:{isrc}", "track")))
@@ -154,7 +140,7 @@ class Spotify(BrowserLogin):
         ids = [a["id"] for a in self._search(f"upc:{upc}", "album")][:20]
         if not ids:
             return []
-        full = _some(map(parse_album, self.c.albums.get_albums(ids).get("albums", [])))
+        full = _some(map(parse_album, self.api.get("albums", ids=",".join(ids)).get("albums", [])))
         return [a for a in full if (a.upc or "").lstrip("0") == upc.lstrip("0")]
 
     def search_albums(self, query: str) -> list[Album]:
@@ -170,10 +156,10 @@ class Spotify(BrowserLogin):
         return [t for t in map(parse_track, self._search(f'artist:"{name}"', "track")) if t]
 
     def artist_albums(self, artist_id: str) -> list[str]:
-        # Development Mode apps get "400 Invalid limit" above 10 since February 2026: two pages of 10.
+        # Personal apps got "400 Invalid limit" with 50 in live use: two pages of 10.
         names = []
         for offset in (0, 10):
-            page = self.c.artists.get_artist_albums(artist_id, limit=10, offset=offset)
+            page = self.api.get(f"artists/{artist_id}/albums", limit=10, offset=offset)
             names += [a["name"] for a in page.get("items", [])]
             if not page.get("next"):
                 break
@@ -182,19 +168,20 @@ class Spotify(BrowserLogin):
     # Writes
 
     def create_playlist(self, name: str, description: str) -> str:
-        return self.c.playlists.create_playlist(name, description=description, public=False)["id"]
+        return self.api.request("POST", "me/playlists", json={
+            "name": name, "description": description, "public": False})["id"]
 
     def _save(self, kind: str, ids: list[str]) -> None:
         uris = [f"spotify:{kind}:{i}" for i in ids]
-        for k in range(0, len(uris), 40):
-            self.c.users.save_items(uris[k:k + 40])
+        for k in range(0, len(uris), 40):  # PUT /me/library replaced the per-type endpoints in February 2026
+            self.api.request("PUT", "me/library", params={"uris": ",".join(uris[k:k + 40])})
 
     def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
         if playlist_id == LIKED:
             return self._save("track", track_ids)
         uris = [f"spotify:track:{i}" for i in track_ids]
         for k in range(0, len(uris), 100):
-            self.c.playlists.add_playlist_items(playlist_id, uris[k:k + 100])
+            self.api.request("POST", f"playlists/{playlist_id}/items", json={"uris": uris[k:k + 100]})
 
     def save_albums(self, ids: list[str]) -> None:
         self._save("album", ids)
@@ -205,10 +192,14 @@ class Spotify(BrowserLogin):
     cover_max_bytes = 190_000  # Spotify accepts up to 256 KB of base64 JPEG
 
     def set_cover(self, playlist_id: str, jpeg: bytes) -> None:
-        # Minim's add_playlist_cover_image rejects small images and skips base64: call the endpoint directly.
-        self.c._request("PUT", f"playlists/{playlist_id}/images", content=base64.b64encode(jpeg),
-                        headers={"content-type": "image/jpeg"})
+        self.api.request("PUT", f"playlists/{playlist_id}/images", content=base64.b64encode(jpeg),
+                         headers={"Content-Type": "image/jpeg"})
 
     def delete_playlist(self, playlist_id: str) -> None:
-        self.c.playlists.unfollow_playlist(playlist_id)
-
+        """Spotify has no deletion: a playlist you own is unfollowed, which removes it from your library."""
+        try:
+            self.api.request("DELETE", f"playlists/{playlist_id}/followers")
+        except ApiError as e:
+            if str(e)[:3] not in ("404", "410"):
+                raise
+            self.api.request("DELETE", "me/library", params={"uris": f"spotify:playlist:{playlist_id}"})
