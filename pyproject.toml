@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "reprise-music"
-version = "0.8.0"
+version = "0.8.1"
 description = "Local, unlimited transfer of playlists, liked songs, albums and artists between Spotify, TIDAL, Qobuz and YouTube Music. Refuses wrong matches, picks the best version."
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -22,6 +22,13 @@ dependencies = [
 
 [project.scripts]
 reprise = "reprise.cli:main"
+reprise-music = "reprise.cli:main"  # so that `uvx reprise-music` works
+
+[project.urls]
+Homepage = "https://github.com/Exora02/reprise"
+Changelog = "https://github.com/Exora02/reprise/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Exora02/reprise/issues"
+Download = "https://github.com/Exora02/reprise/releases/latest"
 
 [dependency-groups]
 dev = ["pytest>=8", "httpx2"]

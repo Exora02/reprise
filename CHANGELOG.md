@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.8.1 (2026-12-12)
+
+### Fixed
+- `uvx reprise-music` now works (the command was only named `reprise`).
+- The PyPI page links to the source, changelog, issues and downloads.
+
 ## 0.8.0 (2026-12-12)
 
 ### Added
