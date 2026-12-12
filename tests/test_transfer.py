@@ -213,3 +213,27 @@ def test_other_websites_are_blocked(tmp_path):
     assert c.post("/settings", data={}, headers={"origin": "https://evil.example"}).status_code == 403
     assert c.post("/settings", data={}, headers={"origin": "http://127.0.0.1:8765"}).status_code == 200
     assert c.get("/", headers={"host": "evil.example:8765"}).status_code == 403  # DNS rebinding
+
+
+def test_same_recording_from_two_sources_is_added_once(tmp_path, monkeypatch):
+    from reprise import transfer
+    from reprise.models import Match
+
+    store = Store(tmp_path / "t.db")
+    single = T("dst", "single", "Song", "A", "ISRC1")
+    album = T("dst", "album", "Song", "A", "ISRC1")  # same recording, another copy on the destination
+    monkeypatch.setattr(Dst, "catalog", [single, album])
+    monkeypatch.setattr(Dst, "lists", {LIKED: []})
+    dst = Dst("ok")
+    for src, best in (("spotify", album), ("qobuz", single)):
+        job = store.create_job(src, LIKED, "Liked", "dst")
+        store.put_item(job, 0, T(src, "1", "Song", "A", "ISRC1"), Match("matched", best, []), "auto")
+        transfer.apply(store, job, dst)
+    assert [t.id for t in Dst.lists[LIKED]] == ["album"]
+
+    # within one transfer too: two copies of one recording are added once
+    job = store.create_job("spotify", "p", "Mix", "dst")
+    for pos, best in enumerate((single, album)):
+        store.put_item(job, pos, T("spotify", str(pos), "Song", "A", "ISRC1"), Match("matched", best, []), "auto")
+    transfer.apply(store, job, dst)
+    assert [t.id for t in Dst.lists["Mix"]] == ["single"]

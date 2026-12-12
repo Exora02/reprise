@@ -219,21 +219,25 @@ def decide(store: Store, job_id: int, pos: int, choice: str) -> None:
 def apply(store: Store, job_id: int, dst: Provider) -> int:
     """Write matched items to the destination, skipping what is already there. Returns how many were added."""
     job, prefs = store.job(job_id), store.prefs()
-    ids = [i["best"].id for i in store.items(job_id, "matched")]
+    picks = [i["best"] for i in store.items(job_id, "matched")]
     if prefs.dedupe or job["src_playlist"] in LIBRARY:
-        ids = list(dict.fromkeys(ids))
+        picks = _unique(picks)
     target, created, fresh = job["dst_playlist"], bool(job["created_playlist"]), False
     if job["src_playlist"] in LIBRARY:
         target = job["src_playlist"]
     _check(store, job_id)
-    store.update_job(job_id, state="adding", total=len(ids), done=0, error=None)
+    store.update_job(job_id, state="adding", total=len(picks), done=0, error=None)
     if target:
-        existing = {x.id for x in _list(dst, target)}
-        ids = [i for i in ids if i not in existing]
+        # Skip what is already there: the same id, or the same recording under another id (one song liked from
+        # two sources can match two copies of it on the destination, a single and the album version).
+        present = _list(dst, target)
+        ids_there, isrcs_there = {x.id for x in present}, {_isrc(x) for x in present} - {""}
+        picks = [p for p in picks if p.id not in ids_there and _isrc(p) not in isrcs_there]
     else:
         description = json.loads(job["meta"] or "{}").get("description") or ""
         target = dst.create_playlist(job["name"], description)
         created = fresh = True
+    ids = [p.id for p in picks]
     store.update_job(job_id, dst_playlist=target, created_playlist=int(created), total=len(ids))
     for k in range(0, len(ids), 100):  # in steps, so the page can show progress and Stop works
         _check(store, job_id)
@@ -243,6 +247,22 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
         copy_details(store, job_id, dst)
     store.update_job(job_id, state="applied")
     return len(ids)
+
+
+def _isrc(item: Item) -> str:
+    return (getattr(item, "isrc", None) or "").upper()
+
+
+def _unique(picks: list[Item]) -> list[Item]:
+    """First occurrence of each destination item and of each recording (ISRC)."""
+    seen: set[str] = set()
+    out = []
+    for p in picks:
+        keys = {p.id, _isrc(p)} - {""}
+        if not keys & seen:
+            out.append(p)
+        seen |= keys
+    return out
 
 
 def undo(store: Store, job_id: int, dst: Provider) -> None:
