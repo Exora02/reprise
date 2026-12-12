@@ -3,13 +3,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
+from datetime import datetime
 
 import httpx
 
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ._http import oauth_tokens, pace
 
-REDIRECT_URI = "http://127.0.0.1:8766/callback"
+_UNUSED_REDIRECT = "https://127.0.0.1/unused"  # Reprise runs the login itself (oauth.py); never visited
 _BATCH = 20
 
 
@@ -116,25 +117,57 @@ def _next(resp: dict) -> str | None:
     return (resp.get("links") or {}).get("meta", {}).get("nextCursor")
 
 
+_CLIENT = None
+
+
+def _client_class():
+    """Minim's TIDAL client, with one fix: Minim 2.0-dev renews the token before every request
+    (`if True or ...` in TIDALAPIClient._request), doubling traffic to TIDAL's login server.
+    This version renews only when the token has expired, or once after a 401."""
+    global _CLIENT
+    if _CLIENT is None:
+        from minim.api.tidal import TIDALAPIClient
+
+        class Client(TIDALAPIClient):
+            def _request(self, method, endpoint, /, *, retry=True, **kwargs):
+                if self._expires_at and datetime.now() > self._expires_at:
+                    self._refresh_access_token()
+                resp = self._client.request(method, endpoint, **kwargs)
+                if 200 <= resp.status_code < 300:
+                    return resp
+                if resp.status_code == 401 and retry:
+                    self._refresh_access_token()
+                    return self._request(method, endpoint, retry=False, **kwargs)
+                try:
+                    err = resp.json()["errors"][0]
+                    detail = f"({err.get('code')}) {err.get('detail')}"
+                except Exception:
+                    detail = resp.text[:200]
+                raise RuntimeError(f"{resp.status_code} {resp.reason_phrase} {detail}")
+
+        _CLIENT = Client
+    return _CLIENT
+
+
 class Tidal:
     name, label = "tidal", "TIDAL"
-    fields = [("client_id", "Client ID", "text"), ("client_secret", "Client secret", "password")]
-    help = (f"Create an app at developer.tidal.com/dashboard, add the redirect URI {REDIRECT_URI}, "
-            "enable the playlists, collection, search and user scopes, and paste its credentials.")
+    fields = [("client_id", "Client ID", "text")]
+    help = ("Create an app at developer.tidal.com/dashboard, add the redirect URI {redirect}, "
+            "enable the playlists, collection, search and user scopes, and paste its Client ID.")
+    oauth = {"authorize": "https://login.tidal.com/authorize", "token": "https://auth.tidal.com/v1/oauth2/token",
+             "scopes": ["collection.read", "collection.write", "playlists.read", "playlists.write",
+                        "search.read", "user.read"]}
     rate = 3.0
 
-    secrets = ("client_secret",)
+    secrets: tuple[str, ...] = ()
 
-    def __init__(self, client_id: str, client_secret: str = "", tokens: dict | None = None):
-        from minim.api import tidal
-
-        cls = tidal.TIDALAPIClient
-        self.c = cls(
-            auth_flow="pkce", client_id=client_id, client_secret=client_secret or None,
-            redirect_uri=REDIRECT_URI,
-            scopes=cls.resolve_scopes(["playlists", "collection", "search", "user"]),
-            redirect_handler="http.server", open_browser=True, store_tokens=False,
-            **{k: v for k, v in (tokens or {}).items() if v},
+    def __init__(self, client_id: str, tokens: dict | None = None):
+        if not (tokens or {}).get("access_token"):
+            raise LookupError("TIDAL needs a new login")
+        self.c = _client_class()(
+            auth_flow="pkce", client_id=client_id, redirect_uri=_UNUSED_REDIRECT, store_tokens=False,
+            scopes=self.oauth["scopes"],
+            **{k: v for k, v in tokens.items() if v},
         )
         pace(self.c, self.rate)
 

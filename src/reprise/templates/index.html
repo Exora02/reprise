@@ -57,7 +57,7 @@
       <span class="link">Connect</span>
     </summary>
     <form method="post" action="/connect/{{ name }}" style="padding:12px 0 4px;max-width:480px">
-      <p class="dim" style="font-size:13.5px;margin-bottom:16px">{{ p.help }}</p>
+      <p class="dim" style="font-size:13.5px;margin-bottom:16px">{{ p.help.replace("{redirect}", redirect) }}</p>
       {% for key, label, kind in p.fields %}
         <label class="f" for="{{ name }}-{{ key }}">{{ label }}</label>
         <input id="{{ name }}-{{ key }}" name="{{ key }}" type="{{ kind }}" autocomplete="off" required style="margin-bottom:12px">

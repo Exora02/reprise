@@ -119,11 +119,13 @@ Your browser opens http://127.0.0.1:8765. To run from a clone instead: `uv sync 
 
 You use your own API access. Reprise has no server and ships no shared keys.
 
+Logins happen in your browser on the service's own page, which then sends you back to `http://127.0.0.1:8765/callback`. If you start Reprise with another port (`reprise --port 9000`), use that port in the redirect URI.
+
 <details>
 <summary><b>Spotify</b></summary>
 
 1. Create an app at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and select **Web API**.
-2. Add the redirect URI `http://127.0.0.1:8766/callback`.
+2. Add the redirect URI `http://127.0.0.1:8765/callback` exactly (127.0.0.1, not localhost).
 3. Paste the app's **Client ID** in Reprise and log in.
 
 Since February 2026, apps in Development Mode need a Premium account owner and allow up to 5 users.
@@ -133,8 +135,8 @@ Since February 2026, apps in Development Mode need a Premium account owner and a
 <summary><b>TIDAL</b></summary>
 
 1. Create an app at [developer.tidal.com/dashboard](https://developer.tidal.com/dashboard).
-2. Add the redirect URI `http://127.0.0.1:8766/callback` and enable the playlists, collection, search and user scopes.
-3. Paste the **Client ID** and **Client secret** in Reprise and log in.
+2. Add the redirect URI `http://127.0.0.1:8765/callback` and enable the playlists, collection, search and user scopes.
+3. Paste the **Client ID** in Reprise and log in. The client secret is not needed.
 </details>
 
 <details>
@@ -149,7 +151,7 @@ Qobuz has no public API. Reprise logs in the way the Qobuz web player does, so i
 - The web interface listens on 127.0.0.1 only, and refuses requests coming from other websites.
 - Nothing is written to a service before you press Add.
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
-- Logins (service tokens, the TIDAL client secret) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Your Qobuz password is never kept, only the session token.
+- Logins (service tokens) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Your Qobuz password is never kept, only the session token.
 - Reprise's own data (transfers, remembered answers, settings) lives in `~/.local/share/reprise/reprise.db`, or in `$REPRISE_HOME`.
 - The only other site Reprise contacts is MusicBrainz, and only if you turn it on. It then receives ISRC codes, nothing else.
 

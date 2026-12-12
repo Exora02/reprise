@@ -6,7 +6,9 @@ import html
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ._http import oauth_tokens, pace
 
-REDIRECT_URI = "http://127.0.0.1:8766/callback"
+# Minim insists on an https redirect URI, though Reprise runs the login itself (see oauth.py) and
+# only hands over finished tokens. This placeholder is never visited.
+_UNUSED_REDIRECT = "https://127.0.0.1/unused"
 
 
 def _artists(obj: dict) -> dict:
@@ -73,8 +75,12 @@ def _some(items) -> list:
 class Spotify:
     name, label = "spotify", "Spotify"
     fields = [("client_id", "Client ID", "text")]
-    help = (f"Create an app at developer.spotify.com/dashboard (Web API), add the redirect URI "
-            f"{REDIRECT_URI}, and paste its Client ID. Development Mode needs a Premium owner and allows 5 users.")
+    help = ("Create an app at developer.spotify.com/dashboard (Web API), add the redirect URI {redirect}, "
+            "and paste its Client ID. Development Mode needs a Premium owner and allows 5 users.")
+    oauth = {"authorize": "https://accounts.spotify.com/authorize", "token": "https://accounts.spotify.com/api/token",
+             "scopes": ["playlist-read-private", "playlist-read-collaborative", "playlist-modify-private",
+                        "playlist-modify-public", "user-library-read", "user-library-modify", "user-follow-read",
+                        "user-follow-modify", "ugc-image-upload"]}
     rate = 3.0  # requests per second; Spotify uses a rolling 30-second window
 
     secrets: tuple[str, ...] = ()  # fields kept in the vault to reconnect
@@ -82,12 +88,13 @@ class Spotify:
     def __init__(self, client_id: str, tokens: dict | None = None):
         from minim.api import spotify
 
+        if not (tokens or {}).get("access_token"):
+            raise LookupError("Spotify needs a new login")
         # Reprise keeps the tokens itself (system keychain), so Minim does not store them.
         self.c = spotify.SpotifyWebAPIClient(
-            auth_flow="pkce", client_id=client_id, redirect_uri=REDIRECT_URI,
-            scopes=spotify.SpotifyWebAPIClient.resolve_scopes(["playlists", "library", "follow", "images"]),
-            redirect_handler="http.server", open_browser=True, store_tokens=False,
-            **{k: v for k, v in (tokens or {}).items() if v},
+            auth_flow="pkce", client_id=client_id, redirect_uri=_UNUSED_REDIRECT, store_tokens=False,
+            scopes=self.oauth["scopes"],
+            **{k: v for k, v in tokens.items() if v},
         )
         pace(self.c, self.rate)
 
