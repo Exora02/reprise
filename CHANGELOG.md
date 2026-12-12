@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.3.1 (2026-12-12)
+
+### Fixed
+- YouTube Music: headers pasted from a Windows browser (line ends "\r\n") were refused with "Invalid leading whitespace ... in header value". The paste is now cleaned: line ends, stray spaces, the request line and connection headers.
+
 ## 0.3.0 (2026-12-12)
 
 ### Added

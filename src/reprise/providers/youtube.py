@@ -10,12 +10,29 @@ day, too few for a library).
 
 from __future__ import annotations
 
+import re
 import time
 
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ._http import MAX_WAIT, Pacer, TooLongToWait, wait_text
 
 BIG = 100_000  # "everything" for ytmusicapi's library listings
+# Set by the HTTP library itself; a copied value (with Windows line ends, "keep-alive\r") is refused.
+_HOP_BY_HOP = {"connection", "keep-alive", "te", "trailers", "transfer-encoding", "upgrade", "proxy-connection"}
+
+
+def clean_headers(raw: str) -> str:
+    """Copied request headers, made safe for ytmusicapi: Windows line ends and stray spaces removed, the
+    request line ("POST /youtubei/v1/browse HTTP/2") and connection-management headers dropped."""
+    lines = []
+    for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = line.strip()
+        if not line or re.match(r"^(GET|POST|PUT|OPTIONS|HEAD)\s", line):
+            continue
+        if line.split(":", 1)[0].strip().lower() in _HOP_BY_HOP:
+            continue
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _artists(obj: dict) -> dict:
@@ -108,7 +125,8 @@ class YouTubeMusic:
     def __init__(self, headers: str = "", tokens: dict | None = None):
         import ytmusicapi
 
-        if not headers.strip():
+        headers = clean_headers(headers)
+        if not headers:
             raise LookupError("YouTube Music needs its request headers again")
         if "sapisidhash" not in headers.lower() or "cookie" not in headers.lower():
             raise ValueError("These headers are not from a signed-in YouTube Music request. In the Network tab, "

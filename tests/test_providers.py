@@ -107,3 +107,13 @@ def test_youtube_music_rejects_headers_without_a_login():
 
     with pytest.raises(ValueError, match="not from a signed-in"):
         YouTubeMusic("accept: */*\ncookie: CONSENT=1")
+
+
+def test_youtube_headers_pasted_from_windows_are_cleaned():
+    from reprise.providers.youtube import clean_headers
+
+    raw = ("POST /youtubei/v1/browse?prettyPrint=false HTTP/2\r\nHost: music.youtube.com\r\n"
+           "Connection: keep-alive\r\nauthorization: SAPISIDHASH 1_abc \r\ncookie: SAPISID=x; HSID=y\r\n"
+           "X-Goog-AuthUser: 0\r\n\r\n")
+    assert clean_headers(raw) == ("Host: music.youtube.com\nauthorization: SAPISIDHASH 1_abc\n"
+                                  "cookie: SAPISID=x; HSID=y\nX-Goog-AuthUser: 0")
