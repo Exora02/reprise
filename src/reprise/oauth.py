@@ -39,3 +39,25 @@ def finish(token_url: str, client_id: str, code: str, verifier: str, redirect_ur
     expires = datetime.now() + timedelta(seconds=int(body.get("expires_in", 3600)) - 60)
     return {"access_token": body["access_token"], "refresh_token": body.get("refresh_token"),
             "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+class BrowserLogin:
+    """Login through the service's own page (Spotify, TIDAL). Subclasses set `oauth`."""
+
+    oauth: dict
+    callback = "/callback"
+
+    @classmethod
+    def start_login(cls, form: dict, port: int) -> tuple[str, dict]:
+        # Spotify accepts plain http only on a loopback IP, so 127.0.0.1 (not localhost).
+        redirect = f"http://127.0.0.1:{port}{cls.callback}"
+        url, state, verifier = start(cls.oauth["authorize"], form["client_id"], redirect, cls.oauth["scopes"])
+        return url, {"state": state, "verifier": verifier, "redirect": redirect, "client_id": form["client_id"]}
+
+    @classmethod
+    def finish_login(cls, query: dict, ctx: dict) -> tuple[dict, dict]:
+        """Returns (settings to keep, tokens)."""
+        if query.get("error"):
+            raise RuntimeError(query.get("error_description") or query["error"])
+        tokens = finish(cls.oauth["token"], ctx["client_id"], query["code"], ctx["verifier"], ctx["redirect"])
+        return {"client_id": ctx["client_id"]}, tokens

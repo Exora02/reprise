@@ -8,6 +8,7 @@ from datetime import datetime
 import httpx
 
 from ..models import LIKED, Album, Artist, Playlist, Track
+from ..oauth import BrowserLogin
 from ._http import oauth_tokens, pace
 
 _UNUSED_REDIRECT = "https://127.0.0.1/unused"  # Reprise runs the login itself (oauth.py); never visited
@@ -149,7 +150,7 @@ def _client_class():
     return _CLIENT
 
 
-class Tidal:
+class Tidal(BrowserLogin):
     name, label = "tidal", "TIDAL"
     fields = [("client_id", "Client ID", "text")]
     help = ("Create an app at developer.tidal.com/dashboard, add the redirect URI {redirect}, "

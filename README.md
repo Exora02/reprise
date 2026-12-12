@@ -142,7 +142,9 @@ Since February 2026, apps in Development Mode need a Premium account owner and a
 <details>
 <summary><b>Qobuz</b></summary>
 
-Qobuz has no public API. Reprise logs in the way the Qobuz web player does, so it can break when Qobuz changes its player, and it may go against Qobuz's terms of service. Your password is sent to Qobuz only and is never stored.
+Press **Connect**: qobuz.com opens, you sign in there (with its captcha), and Qobuz sends you back to Reprise. Reprise never sees your password. Qobuz retired email and password logins for third-party tools in 2026; this is the same login its web player uses.
+
+Qobuz has no public API, so Reprise uses the web player's access. It can break when Qobuz changes its player, and it may go against Qobuz's terms of service.
 </details>
 
 ## Privacy and safety
@@ -151,7 +153,7 @@ Qobuz has no public API. Reprise logs in the way the Qobuz web player does, so i
 - The web interface listens on 127.0.0.1 only, and refuses requests coming from other websites.
 - Nothing is written to a service before you press Add.
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
-- Logins (service tokens) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Your Qobuz password is never kept, only the session token.
+- Logins (service tokens) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Reprise never sees your Qobuz password: you sign in on qobuz.com.
 - Reprise's own data (transfers, remembered answers, settings) lives in `~/.local/share/reprise/reprise.db`, or in `$REPRISE_HOME`.
 - The only other site Reprise contacts is MusicBrainz, and only if you turn it on. It then receives ISRC codes, nothing else.
 

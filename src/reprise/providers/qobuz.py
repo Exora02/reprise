@@ -1,10 +1,17 @@
 """Qobuz has no official public API. This uses the Web Player API through Minim,
 which can break when Qobuz changes its web player, and may not be allowed by
-Qobuz's terms of service. Use at your own risk."""
+Qobuz's terms of service. Use at your own risk.
+
+Login: Qobuz retired email and password logins around April 2026. You now sign in
+on qobuz.com (with its captcha), which sends you back to Reprise with a code that is
+traded for a session token, the same way the Qobuz web player does it."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from urllib.parse import urlencode
+
+import httpx
 
 from ..models import LIKED, Album, Artist, Playlist, Track
 from ._http import pace
@@ -83,21 +90,51 @@ def _some(items) -> list:
 
 class Qobuz:
     name, label = "qobuz", "Qobuz"
-    fields = [("username", "Email or username", "text"), ("password", "Password", "password")]
-    help = ("Qobuz has no public API: reprise logs in like the Qobuz Web Player. Your password is sent to Qobuz "
-            "only and never stored; the session token is kept locally by Minim. This may break or go against "
-            "Qobuz's terms of service.")
+    fields: list = []  # nothing to type: the login happens on qobuz.com
+    help = ("Connect opens qobuz.com: sign in there and you come back here. Qobuz has no public API, so "
+            "Reprise uses the web player's access. It can break when Qobuz changes its player, and may go "
+            "against Qobuz's terms of service.")
+    callback = "/callback/qobuz"  # Qobuz appends its own query to the redirect, so the service is in the path
+    AUTH_URL = "https://www.qobuz.com/signin/oauth"
+    API_URL = "https://www.qobuz.com/api.json/0.2"
     rate = 3.0
 
-    secrets: tuple[str, ...] = ()  # the password is never kept: only the session token is
+    secrets: tuple[str, ...] = ()
 
-    def __init__(self, username: str = "", password: str = "", tokens: dict | None = None):
+    @classmethod
+    def start_login(cls, form: dict, port: int) -> tuple[str, dict]:
+        from minim.api.qobuz import PrivateQobuzAPIClient
+
+        # The web player's app id and OAuth private key, read from its public JavaScript bundle.
+        app_id, private_key, _ = PrivateQobuzAPIClient._resolve_app_credentials()
+        redirect = f"http://localhost:{port}{cls.callback}"
+        url = f"{cls.AUTH_URL}?{urlencode({'ext_app_id': app_id, 'redirect_url': redirect})}"
+        return url, {"app_id": app_id, "private_key": private_key}
+
+    @classmethod
+    def finish_login(cls, query: dict, ctx: dict) -> tuple[dict, dict]:
+        code = query.get("code_autorisation") or query.get("code")
+        if not code:
+            raise RuntimeError("Qobuz did not send a login code back.")
+        resp = httpx.get(f"{cls.API_URL}/oauth/callback", timeout=30, headers={"X-App-Id": ctx["app_id"]},
+                         params={"code": code, "private_key": ctx["private_key"], "app_id": ctx["app_id"]})
+        if resp.status_code >= 400:
+            raise RuntimeError(f"{resp.status_code} from Qobuz: {resp.text[:300]}")
+        body = resp.json()
+        token = body.get("token") or body.get("user_auth_token")
+        if not token:
+            raise RuntimeError("Qobuz accepted the login but sent no session token.")
+        return {"app_id": ctx["app_id"]}, {"user_auth_token": token}
+
+    def __init__(self, app_id: str = "", tokens: dict | None = None):
         from minim.api import qobuz
 
         token = (tokens or {}).get("user_auth_token")
-        login = {"user_auth_token": token} if token else {"username": username, "password": password}
-        self.c = qobuz.PrivateQobuzAPIClient(auth_flow="password", credential_handler="kwargs",
-                                             store_tokens=False, **login)
+        if not token:
+            raise LookupError("Qobuz needs a new login")
+        # With the app id known, Minim does not fetch the web player bundle again.
+        self.c = qobuz.PrivateQobuzAPIClient(auth_flow="password", credential_handler="kwargs", app_id=app_id or None,
+                                             store_tokens=False, user_auth_token=token)
         pace(self.c, self.rate)
 
     def tokens(self) -> dict:

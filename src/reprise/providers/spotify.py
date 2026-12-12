@@ -4,6 +4,7 @@ import base64
 import html
 
 from ..models import LIKED, Album, Artist, Playlist, Track
+from ..oauth import BrowserLogin
 from ._http import oauth_tokens, pace
 
 # Minim insists on an https redirect URI, though Reprise runs the login itself (see oauth.py) and
@@ -72,7 +73,7 @@ def _some(items) -> list:
     return [x for x in items if x]
 
 
-class Spotify:
+class Spotify(BrowserLogin):
     name, label = "spotify", "Spotify"
     fields = [("client_id", "Client ID", "text")]
     help = ("Create an app at developer.spotify.com/dashboard (Web API), add the redirect URI {redirect}, "

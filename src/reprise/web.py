@@ -15,7 +15,7 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 from starlette.templating import Jinja2Templates
 
-from . import learn, oauth, transfer
+from . import learn, transfer
 from .models import Prefs
 from .providers import PROVIDERS
 from .store import Store
@@ -111,21 +111,17 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
     def back(url: str) -> RedirectResponse:
         return RedirectResponse(url, status_code=303)
 
-    def redirect_uri(request: Request) -> str:
-        # Spotify accepts plain http only on a loopback IP, so always 127.0.0.1 (not localhost).
-        return f"http://127.0.0.1:{request.url.port or 8765}/callback"
-
     def index(request: Request):
         jobs = [(j, st.counts(j["id"])) for j in st.jobs()]
         return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs,
-                    vault=app.vault.where, redirect=redirect_uri(request))
+                    vault=app.vault.where, redirect=f"http://127.0.0.1:{request.url.port or 8765}/callback")
 
     async def finish_connect(name: str, kwargs: dict, tokens: dict | None = None) -> None:
         cls = app.providers[name]
         extra = {"tokens": tokens} if tokens is not None else {}
         app.clients[name] = await run_in_threadpool(lambda: cls(**kwargs, **extra))
         app.errors.pop(name, None)
-        st.set_setting(f"conn.{name}", {k: kwargs[k] for k, _, kind in cls.fields if kind == "text"})
+        st.set_setting(f"conn.{name}", {k: v for k, v in kwargs.items() if k not in cls.secrets})
         app.save_tokens(name, {k: kwargs[k] for k in cls.secrets})
 
     async def connect(request: Request):
@@ -133,31 +129,26 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         form = dict(await request.form())
         cls = app.providers[name]
         kwargs = {k: form.get(k, "").strip() for k, _, _ in cls.fields}
-        if getattr(cls, "oauth", None):
-            # Send the browser to the service's login page; it comes back to /callback.
-            uri = redirect_uri(request)
-            url, state, verifier = oauth.start(cls.oauth["authorize"], kwargs["client_id"], uri, cls.oauth["scopes"])
-            app.pending[state] = (name, kwargs, verifier, uri)
-            return RedirectResponse(url, status_code=303)
         try:
+            if hasattr(cls, "start_login"):
+                # Send the browser to the service's own login page; it comes back to a /callback URL.
+                url, ctx = await run_in_threadpool(cls.start_login, kwargs, request.url.port or 8765)
+                app.pending[ctx.get("state") or name] = (name, ctx)
+                return RedirectResponse(url, status_code=303)
             await finish_connect(name, kwargs)
         except Exception as e:
             app.errors[name] = f"{type(e).__name__}: {e}"
         return back("/")
 
     async def callback(request: Request):
-        q = request.query_params
-        pending = app.pending.pop(q.get("state", ""), None)
+        q = dict(request.query_params)
+        pending = app.pending.pop(request.path_params.get("name") or q.get("state", ""), None)
         if pending is None:
             return page(request, "error.html", message="This login link is unknown or was already used. "
                                                        "Press Connect again.")
-        name, kwargs, verifier, uri = pending
+        name, ctx = pending
         try:
-            if q.get("error"):
-                raise RuntimeError(q.get("error_description") or q["error"])
-            cls = app.providers[name]
-            tokens = await run_in_threadpool(oauth.finish, cls.oauth["token"], kwargs["client_id"], q["code"],
-                                             verifier, uri)
+            kwargs, tokens = await run_in_threadpool(app.providers[name].finish_login, q, ctx)
             await finish_connect(name, kwargs, tokens)
         except Exception as e:
             app.errors[name] = f"{type(e).__name__}: {e}"
@@ -255,6 +246,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/connect/{name}", connect, methods=["POST"]),
         Route("/disconnect/{name}", disconnect, methods=["POST"]),
         Route("/callback", callback),
+        Route("/callback/{name}", callback),
         Route("/playlists", playlists),
         Route("/jobs", create_jobs, methods=["POST"]),
         Route("/jobs/{id:int}", job),

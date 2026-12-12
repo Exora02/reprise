@@ -6,13 +6,14 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 from starlette.testclient import TestClient
 
+from reprise.oauth import BrowserLogin
 from reprise.store import Store
 from reprise.vault import Vault
 from reprise.web import build
 from test_smarter import DictKeyring
 
 
-class OAuthFake:
+class OAuthFake(BrowserLogin):
     name, label, help, secrets = "svc", "Service", "redirect {redirect}", ()
     fields = [("client_id", "Client ID", "text")]
     oauth = {"authorize": "https://login.example/authorize", "token": "https://login.example/token",
@@ -79,3 +80,36 @@ def test_tidal_renews_the_token_only_when_expired(monkeypatch):
     client._expires_at = datetime.now() - timedelta(seconds=1)
     client._request("GET", "tracks")
     assert len(renewals) == 1
+
+
+def test_qobuz_login_through_qobuz_com(tmp_path, monkeypatch):
+    from minim.api.qobuz import PrivateQobuzAPIClient
+
+    from reprise.providers.qobuz import Qobuz
+
+    monkeypatch.setattr(PrivateQobuzAPIClient, "_resolve_app_credentials",
+                        classmethod(lambda cls: ("123456789", "privkey", ["secret"])))
+    exchanged = []
+
+    def fake_get(url, params, headers, timeout):
+        exchanged.append((url, params, headers))
+        return httpx.Response(200, json={"token": "UAT", "user": {"id": 1}})
+
+    monkeypatch.setattr("reprise.providers.qobuz.httpx.get", fake_get)
+    monkeypatch.setattr(httpx.Client, "send", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+
+    store, ring = Store(tmp_path / "t.db"), DictKeyring()
+    c = TestClient(build(store, {"qobuz": Qobuz}, Vault(store, ring)), base_url="http://127.0.0.1:8765",
+                   follow_redirects=False)
+    r = c.post("/connect/qobuz", data={})
+    url = urlparse(r.headers["location"])
+    q = {k: v[0] for k, v in parse_qs(url.query).items()}
+    assert url.netloc == "www.qobuz.com" and url.path == "/signin/oauth"
+    assert q == {"ext_app_id": "123456789", "redirect_url": "http://localhost:8765/callback/qobuz"}
+
+    assert c.get("/callback/qobuz?code_autorisation=abc").status_code == 303
+    (url, params, headers), = exchanged
+    assert url.endswith("/oauth/callback") and params["code"] == "abc" and params["private_key"] == "privkey"
+    assert headers["X-App-Id"] == "123456789"
+    assert Vault(store, ring).get("qobuz")["tokens"] == {"user_auth_token": "UAT"}
+    assert store.get_setting("conn.qobuz") == {"app_id": "123456789"}  # no web bundle fetch on restart
