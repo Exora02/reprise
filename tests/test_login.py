@@ -105,9 +105,9 @@ def test_qobuz_login_through_qobuz_com(tmp_path, monkeypatch):
     url = urlparse(r.headers["location"])
     q = {k: v[0] for k, v in parse_qs(url.query).items()}
     assert url.netloc == "www.qobuz.com" and url.path == "/signin/oauth"
-    assert q == {"ext_app_id": "123456789", "redirect_url": "http://localhost:8765/callback/qobuz"}
+    assert q == {"ext_app_id": "123456789", "redirect_url": "http://127.0.0.1:8765/"}
 
-    assert c.get("/callback/qobuz?code_autorisation=abc").status_code == 303
+    assert c.get("/?code_autorisation=abc").status_code == 303
     (url, params, headers), = exchanged
     assert url.endswith("/oauth/callback") and params["code"] == "abc" and params["private_key"] == "privkey"
     assert headers["X-App-Id"] == "123456789"

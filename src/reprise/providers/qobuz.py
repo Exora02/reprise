@@ -94,7 +94,8 @@ class Qobuz:
     help = ("Connect opens qobuz.com: sign in there and you come back here. Qobuz has no public API, so "
             "Reprise uses the web player's access. It can break when Qobuz changes its player, and may go "
             "against Qobuz's terms of service.")
-    callback = "/callback/qobuz"  # Qobuz appends its own query to the redirect, so the service is in the path
+    # Qobuz returns to the root URL with ?code_autorisation=..., like the qobuz-dl login that is known to work.
+    callback = "/"
     AUTH_URL = "https://www.qobuz.com/signin/oauth"
     API_URL = "https://www.qobuz.com/api.json/0.2"
     rate = 3.0
@@ -107,7 +108,7 @@ class Qobuz:
 
         # The web player's app id and OAuth private key, read from its public JavaScript bundle.
         app_id, private_key, _ = PrivateQobuzAPIClient._resolve_app_credentials()
-        redirect = f"http://localhost:{port}{cls.callback}"
+        redirect = f"http://127.0.0.1:{port}{cls.callback}"
         url = f"{cls.AUTH_URL}?{urlencode({'ext_app_id': app_id, 'redirect_url': redirect})}"
         return url, {"app_id": app_id, "private_key": private_key}
 

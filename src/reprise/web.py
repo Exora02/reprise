@@ -111,7 +111,10 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
     def back(url: str) -> RedirectResponse:
         return RedirectResponse(url, status_code=303)
 
-    def index(request: Request):
+    async def index(request: Request):
+        if "code_autorisation" in request.query_params:
+            # Qobuz sends its login code back to the root URL (see providers/qobuz.py).
+            return await callback(request, "qobuz")
         jobs = [(j, st.counts(j["id"])) for j in st.jobs()]
         return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs,
                     vault=app.vault.where, redirect=f"http://127.0.0.1:{request.url.port or 8765}/callback")
@@ -140,9 +143,9 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             app.errors[name] = f"{type(e).__name__}: {e}"
         return back("/")
 
-    async def callback(request: Request):
+    async def callback(request: Request, name: str | None = None):
         q = dict(request.query_params)
-        pending = app.pending.pop(request.path_params.get("name") or q.get("state", ""), None)
+        pending = app.pending.pop(name or q.get("state", ""), None)
         if pending is None:
             return page(request, "error.html", message="This login link is unknown or was already used. "
                                                        "Press Connect again.")
@@ -246,7 +249,6 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/connect/{name}", connect, methods=["POST"]),
         Route("/disconnect/{name}", disconnect, methods=["POST"]),
         Route("/callback", callback),
-        Route("/callback/{name}", callback),
         Route("/playlists", playlists),
         Route("/jobs", create_jobs, methods=["POST"]),
         Route("/jobs/{id:int}", job),
