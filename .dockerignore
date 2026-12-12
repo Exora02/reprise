@@ -1,0 +1,8 @@
+.git
+.venv
+build
+dist
+docs/assets
+tests
+**/__pycache__
+*.db

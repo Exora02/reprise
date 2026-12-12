@@ -48,9 +48,8 @@ class BrowserLogin:
     callback = "/callback"
 
     @classmethod
-    def start_login(cls, form: dict, port: int) -> tuple[str, dict]:
-        # Spotify accepts plain http only on a loopback IP, so 127.0.0.1 (not localhost).
-        redirect = f"http://127.0.0.1:{port}{cls.callback}"
+    def start_login(cls, form: dict, base_url: str) -> tuple[str, dict]:
+        redirect = f"{base_url}{cls.callback}"
         url, state, verifier = start(cls.oauth["authorize"], form["client_id"], redirect, cls.oauth["scopes"])
         return url, {"state": state, "verifier": verifier, "redirect": redirect, "client_id": form["client_id"]}
 

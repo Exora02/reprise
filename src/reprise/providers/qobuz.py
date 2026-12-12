@@ -118,9 +118,9 @@ class Qobuz:
     secrets: tuple[str, ...] = ()
 
     @classmethod
-    def start_login(cls, form: dict, port: int) -> tuple[str, dict]:
+    def start_login(cls, form: dict, base_url: str) -> tuple[str, dict]:
         app_id, private_key = web_player_credentials()
-        redirect = f"http://127.0.0.1:{port}{cls.callback}"
+        redirect = f"{base_url}{cls.callback}"
         url = f"{cls.AUTH_URL}?{urlencode({'ext_app_id': app_id, 'redirect_url': redirect})}"
         return url, {"app_id": app_id, "private_key": private_key}
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import os
 import queue
@@ -9,9 +11,9 @@ import threading
 import time
 import traceback
 from datetime import datetime
-from dataclasses import asdict, fields
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -29,30 +31,73 @@ from .vault import Vault
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters["when"] = lambda ts: datetime.fromtimestamp(ts).strftime("%a %d %b, %H:%M") if ts else ""
-LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
+LOOPBACK = {"127.0.0.1", "localhost", "[::1]", "::1"}
+
+
+@dataclass(frozen=True)
+class Config:
+    """How Reprise is reached. Defaults: this computer only. On a home server (see the Docker image):
+    REPRISE_PUBLIC_URL     the address you open, for example https://reprise.example.com behind your reverse proxy;
+                           login redirects use it (Spotify needs https there), and its host is allowed
+    REPRISE_ALLOWED_HOSTS  more names or addresses allowed to open Reprise, comma separated ("*" allows any)
+    REPRISE_PASSWORD       if set, every page asks for it (any user name)"""
+
+    public_url: str = ""
+    allowed_hosts: frozenset = frozenset()
+    password: str = ""
+
+    @classmethod
+    def from_env(cls) -> Config:
+        public = os.environ.get("REPRISE_PUBLIC_URL", "").strip().rstrip("/")
+        hosts = {h.strip().lower() for h in os.environ.get("REPRISE_ALLOWED_HOSTS", "").split(",") if h.strip()}
+        return cls(public, frozenset(hosts), os.environ.get("REPRISE_PASSWORD", ""))
+
+    def base_url(self, port: int) -> str:
+        # Spotify accepts plain http only on a loopback IP, so 127.0.0.1 (not localhost) by default.
+        return self.public_url or f"http://127.0.0.1:{port}"
+
+    def host_allowed(self, host: str) -> bool:
+        name = host.lower()
+        name = name[1:].split("]")[0] if name.startswith("[") else name.rsplit(":", 1)[0] if name.count(":") == 1 else name
+        public = urlsplit(self.public_url).hostname if self.public_url else None
+        return "*" in self.allowed_hosts or name in LOOPBACK or name == public or name in self.allowed_hosts
 
 
 class LocalOnly:
-    """Stops other websites from driving Reprise through your browser.
+    """Stops other websites from driving Reprise through your browser, and asks for the password if one is set.
 
-    - The Host header must be a loopback name: blocks DNS rebinding.
+    - The Host header must be a loopback name, the public address, or an allowed host: blocks DNS rebinding.
     - A write (POST) carrying an Origin must come from Reprise's own pages: blocks cross-site form posts.
+    - /health answers without a password, for container health checks; it reveals nothing.
     """
 
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, config: Config | None = None):
+        self.app, self.config = app, config or Config()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             headers = dict(scope["headers"])
             host = headers.get(b"host", b"").decode("latin-1")
-            ok = host.rsplit(":", 1)[0] in LOOPBACK or host in LOOPBACK
+            ok = self.config.host_allowed(host)
             origin = headers.get(b"origin", b"").decode("latin-1")
             if ok and scope["method"] not in ("GET", "HEAD") and origin:
                 ok = origin in (f"http://{host}", f"https://{host}")
             if not ok:
                 return await PlainTextResponse("Blocked: Reprise only answers its own pages.", 403)(scope, receive, send)
+            if self.config.password and scope["path"] != "/health" and not self._authorized(headers):
+                return await PlainTextResponse("Reprise needs its password.", 401, headers={
+                    "WWW-Authenticate": 'Basic realm="Reprise"'})(scope, receive, send)
         await self.app(scope, receive, send)
+
+    def _authorized(self, headers: dict) -> bool:
+        auth = headers.get(b"authorization", b"").decode("latin-1")
+        if not auth.lower().startswith("basic "):
+            return False
+        try:
+            _, _, given = base64.b64decode(auth[6:]).decode("utf-8").partition(":")
+        except ValueError:
+            return False
+        return hmac.compare_digest(given.encode(), self.config.password.encode())
 
 
 def explain_login_error(e: Exception, label: str) -> str:
@@ -203,7 +248,9 @@ class App:
         return {n: n in self.clients or self.store.get_setting(f"conn.{n}") is not None for n in self.providers}
 
 
-def build(store: Store | None = None, providers: dict | None = None, vault: Vault | None = None) -> Starlette:
+def build(store: Store | None = None, providers: dict | None = None, vault: Vault | None = None,
+          config: Config | None = None) -> Starlette:
+    config = config or Config.from_env()
     app = App(store or Store(), providers, vault)
     st = app.store
 
@@ -225,7 +272,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs, paused=paused,
                     today=today, addable=addable, open_connect=request.query_params.get("connect"),
                     prefill={n: st.get_setting(f"prefill.{n}") or {} for n in app.providers},
-                    vault=app.vault.where, redirect=f"http://127.0.0.1:{request.url.port or 8765}/callback")
+                    vault=app.vault.where, redirect=config.base_url(request.url.port or 8765) + "/callback")
 
     async def finish_connect(name: str, kwargs: dict, tokens: dict | None = None) -> None:
         cls = app.providers[name]
@@ -243,7 +290,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         try:
             if hasattr(cls, "start_login"):
                 # Send the browser to the service's own login page; it comes back to a /callback URL.
-                url, ctx = await run_in_threadpool(cls.start_login, kwargs, request.url.port or 8765)
+                url, ctx = await run_in_threadpool(cls.start_login, kwargs, config.base_url(request.url.port or 8765))
                 app.pending[ctx.get("state") or name] = (name, ctx)
                 return RedirectResponse(url, status_code=303)
             await finish_connect(name, kwargs)
@@ -442,6 +489,9 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             st.update_job(job_id, sync_mode=mode, sync_every=every, next_sync=nxt)
         return back(f"/jobs/{job_id}")
 
+    def health(request: Request):
+        return PlainTextResponse("ok")
+
     def report(request: Request):
         job_id = request.path_params["id"]
         return PlainTextResponse(transfer.report_csv(st, job_id), media_type="text/csv", headers={
@@ -464,6 +514,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
 
     return LocalOnly(Starlette(routes=[
         Route("/", index),
+        Route("/health", health),
         Route("/connect/{name}", connect, methods=["POST"]),
         Route("/disconnect/{name}", disconnect, methods=["POST"]),
         Route("/reconnect/{name}", reconnect, methods=["POST"]),
@@ -480,4 +531,4 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/jobs/{id:int}/{action:str}", action, methods=["POST"]),
         Route("/settings", settings, methods=["GET", "POST"]),
         Route("/quit", quit_, methods=["POST"]),
-    ]))
+    ]), config)
