@@ -301,3 +301,24 @@ def test_album_lists_of_different_lengths_still_compare():
     src_cat = ArtistCatalog([], {"src": [f"Single {i}" for i in range(17)] + ["Bad Blood", "Wild World", "Doom Days"]})
     dst = ArtistCatalog([R("Bastille", "b")], {"b": ["Bad Blood", "Wild World", "Doom Days", "Give Me The Future"]})
     assert find(R("Bastille", "src"), dst, Prefs(), src_catalog=src_cat).status == "matched"
+
+
+def test_artist_reason_says_what_was_tried():
+    class Src(ArtistCatalog):
+        def artist_tracks(self, artist_id, name):
+            raise RuntimeError("500 Internal Server Error")
+
+        def artist_albums(self, artist_id):
+            raise RuntimeError("400 Bad Request - Invalid limit")
+
+    m = find(R("Stephen", "s"), ArtistCatalog([R("STEPHEN", "t")], {}), Prefs(), src_catalog=Src([], {}))
+    reason = m.candidates[0].reasons[0]
+    assert "recordings not checked" in reason and "500" in reason and "albums not read" in reason
+
+    class Refusing(Src):
+        def artist_tracks(self, artist_id, name):
+            raise RuntimeError("429 api.spotify.com asks to wait about 40 min")
+
+    import pytest
+    with pytest.raises(RuntimeError, match="429"):  # a refusal stops the job, it is not "no evidence"
+        find(R("Stephen", "s"), ArtistCatalog([R("STEPHEN", "t")], {}), Prefs(), src_catalog=Refusing([], {}))

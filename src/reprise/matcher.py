@@ -258,7 +258,7 @@ def _artist_name(name: str) -> str:
 
 
 def compare_artist(src: Artist, cand: Artist, overlap: float | None, known: bool, same_tracks: int = 0,
-                   elsewhere: bool = False) -> Candidate:
+                   elsewhere: bool = False, checks: tuple[str, ...] = ()) -> Candidate:
     """overlap: share of album titles in common (None if unknown). same_tracks: the artist's recordings
     (by ISRC) found under this candidate on the destination. elsewhere: several of them were found on the
     destination, under other artists only."""
@@ -272,8 +272,8 @@ def compare_artist(src: Artist, cand: Artist, overlap: float | None, known: bool
         return _done(cand, 0.99, [f"{same_tracks} of the artist's recordings (same ISRC) are under this artist"])
     if elsewhere:
         return _done(cand, 0.3, ["same name, but the artist's recordings are under another artist here"])
-    if overlap is None:
-        return _done(cand, 0.8, ["same name, catalog not compared"])
+    if overlap is None:  # say what was tried and why it settled nothing
+        return _done(cand, 0.8, ["same name; " + "; ".join(checks or ("no evidence either way",))])
     if overlap >= 0.3:
         return _done(cand, 0.97, [f"{overlap:.0%} of albums in common"])
     if overlap > 0:
@@ -287,15 +287,25 @@ def _artist_tracks(catalog: Catalog, artist: Artist) -> list[Track]:
     return [t for t in tracks if artist.id in t.artist_ids]
 
 
+def _short(e: Exception) -> str:
+    """Error text for a reason line. A refusal (401, 403, 429) is not evidence: it stops the job instead."""
+    if str(e)[:3] in ("401", "403", "429"):
+        raise e
+    return f"{type(e).__name__}: {e}"[:140]
+
+
 def _recordings_evidence(src: Artist, src_catalog: Catalog, dst: Catalog, tries: int = 3):
     """Which destination artists hold this artist's recordings: look a few of the source artist's tracks up
     by ISRC on the destination. Exact, and independent of names.
-    Returns ({destination artist id: recordings held}, {id: Artist}, recordings found on the destination)."""
+    Returns ({destination artist id: recordings held}, {id: Artist}, recordings found here, what happened)."""
     hits: dict[str, int] = {}
     holders: dict[str, Artist] = {}
     on_dst = 0
     try:
-        for t in [t for t in _artist_tracks(src_catalog, src) if t.isrc][:tries]:
+        mine = [t for t in _artist_tracks(src_catalog, src) if t.isrc][:tries]
+        if not mine:
+            return hits, holders, 0, "no tracks by this artist found at the source"
+        for t in mine:
             results = dst.by_isrc(t.isrc)
             on_dst += bool(results)
             here = {aid: Artist(service=r.service, id=aid, title=name)
@@ -303,16 +313,20 @@ def _recordings_evidence(src: Artist, src_catalog: Catalog, dst: Catalog, tries:
             for aid, artist in here.items():
                 hits[aid] = hits.get(aid, 0) + 1
                 holders[aid] = artist
-    except Exception:  # evidence only: without it the artist is compared by albums, or asked about
-        pass
-    return hits, holders, on_dst
+    except Exception as e:  # evidence only: without it the artist is compared by albums, or asked about
+        return hits, holders, on_dst, f"recordings not checked ({_short(e)})"
+    if not on_dst:
+        return hits, holders, 0, f"none of {len(mine)} recordings found here"
+    return hits, holders, on_dst, f"{on_dst} of {len(mine)} recordings found here"
 
 
-def _discography(catalog: Catalog, artist_id: str) -> list[str]:
+def _discography(catalog: Catalog, artist_id: str, problems: list[str] | None = None) -> list[str]:
     """Album titles, used only as evidence: if a service refuses, the artist is asked about instead."""
     try:
         return catalog.artist_albums(artist_id)
-    except Exception:
+    except Exception as e:
+        if problems is not None:
+            problems.append(f"albums not read ({_short(e)})")
         return []
 
 
@@ -384,10 +398,11 @@ def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = No
         found = dst.search_artists(src.title)
         named = {a.id for a in found if _artist_name(a.title) == _artist_name(src.title)}
         unknown = named - {known_artist}
-        hits, holders, on_dst = {}, {}, 0
+        hits, holders, on_dst, checks = {}, {}, 0, []
         if src_catalog and known_artist not in named:
             # Strongest evidence after your own transfers: where the artist's recordings (ISRC) live here.
-            hits, holders, on_dst = _recordings_evidence(src, src_catalog, dst)
+            hits, holders, on_dst, note = _recordings_evidence(src, src_catalog, dst)
+            checks.append(note)
             listed = {a.id for a in found}
             for aid, artist in holders.items():  # the holder may not be in the name search results
                 if aid not in listed and (hits[aid] >= 2 or _artist_name(artist.title) == _artist_name(src.title)):
@@ -397,14 +412,16 @@ def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = No
         elsewhere = on_dst >= 2
         # Weaker evidence, only when recordings settle nothing: album titles in common.
         compare_albums = bool(src_catalog and unknown and not hits)
-        src_albums = _discography(src_catalog, src.id) if compare_albums else []
+        src_albums = _discography(src_catalog, src.id, checks) if compare_albums else []
         src_titles = _album_titles(src_albums)
+        if compare_albums and not src_albums and not any(c.startswith("albums not read") for c in checks):
+            checks.append("no albums listed at the source")
         if src_albums:
             src = replace(src, albums=tuple(src_albums[:4]))
         for a in found:
             overlap = None
             if compare_albums and a.id in unknown:
-                albums = _discography(dst, a.id)
+                albums = _discography(dst, a.id, checks)
                 a = replace(a, albums=tuple(albums[:4]))
                 dst_titles = _album_titles(albums)
                 if src_titles and dst_titles:
@@ -412,7 +429,7 @@ def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = No
                     # Lists are cut and ordered differently per service: compare to the shorter one.
                     overlap = 1.0 if common >= 3 else common / min(len(src_titles), len(dst_titles))
             seen.setdefault(a.id, compare_artist(src, a, overlap, a.id == known_artist, hits.get(a.id, 0),
-                                                 elsewhere and not hits.get(a.id)))
+                                                 elsewhere and not hits.get(a.id), tuple(dict.fromkeys(checks))))
 
     m = rank(src, list(seen.values()), prefs)
     m.source = src
