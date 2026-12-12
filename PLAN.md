@@ -1,64 +1,63 @@
 # Roadmap
 
-## M0 + M1: done in 0.1.0
+What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the code works is in
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-- [x] Provider adapters on Minim: Spotify (Web API after the February 2026 changes), TIDAL (v2 API), Qobuz (Web Player API)
-- [x] Matching: ISRC first, text search fallback, hard vetoes, score, review band, missing
-- [x] Version-tag parser (live, remix and remixer, acoustic, karaoke, sped up, re-recorded, language, edits)
-- [x] Quality ranking: availability, explicit preference, Atmos, bit depth and sample rate, album over compilation, remaster preference
-- [x] SQLite store: jobs, items, remembered decisions
-- [x] Local web UI: connect, pick playlists, dry run, review, apply, sync again, recheck missing, undo, CSV report, settings
-- [x] Golden test set for matching, end-to-end test with fake services
+## Where things stand (0.8)
 
-## M2: library objects
+- Four services, both ways: Spotify, TIDAL, Qobuz, YouTube Music. Playlists, liked songs, saved albums, followed artists.
+- Matching tested on live Spotify to TIDAL and Spotify to YouTube Music transfers; many fixes came from them.
+- Own API client for Spotify, TIDAL and Qobuz since 0.4.0 (Minim removed).
+- Apps for Windows, macOS (Apple silicon) and Linux, and the package on PyPI, published by `release.yml`.
 
-- [x] Saved albums: UPC lookup, then title + artist + track count; edition preference (same, deluxe, standard)
-- [x] Followed artists: same name required, then evidence (artist ids learned from matched songs and albums, or album overlap); otherwise review with album samples
-- [x] Request pacing per service with Retry-After, multiplicative slow down and additive recovery
-- [x] Dark theme from the project palette, phone-first layout
-- [x] Playlist description and custom cover (Spotify and TIDAL; Qobuz has no custom covers)
-- [ ] Live test pass on real accounts for each service pair; fix adapter edge cases (pagination limits, batch sizes, real rate ceilings)
-- [x] Progress for the Add step
-- [x] Logins in the system keychain (private database file as fallback)
-- [ ] Undo for library transfers (remove only the albums/artists/songs Reprise added)
+## Road to 1.0
+
+1.0 means: it works for people who are not developers, and updates never break their data.
+
+**Proven on real accounts**
+- [ ] Each kind of item, in each direction between the four services, at least once (see the live-test checklist in docs/DEVELOPMENT.md)
+- [ ] Writes never run live yet: TIDAL liked songs, albums, artists and playlist deletion; Qobuz playlist creation; YouTube Music writes
+- [ ] Token renewal over more than an hour, a quota pause and its resume
+- [ ] One library of 5000+ tracks from end to end
+- [ ] The "Open on ..." library links, checked per service
+
+**Nothing lost, nothing stuck**
+- [ ] Versioned database migrations (today: a list of added columns in `Store.__init__`)
+- [x] No transfer removes what Reprise did not create
+- [x] No job without a way forward (interrupted, stopped, failed all offer Start again)
+
+**Installable and supported**
+- [x] PyPI and apps, published from a GitHub Release
+- [ ] Tests on Windows and macOS runners too (keychain, paths, Ctrl+C)
+- [ ] Troubleshooting page (Spotify quota, redirect URIs, Qobuz login, YouTube headers)
+- [ ] Issue template for a wrong match, asking for the CSV report
+
+**Trustworthy behavior**
+- [ ] Adapter tests built from real responses saved during live runs (anonymized), so API changes show in CI
+- [ ] Matching rules and thresholds written down (docs/DEVELOPMENT.md has the outline)
+
+**Basics**
+- [ ] Keyboard and screen-reader pass on the interface
+- [ ] One security review of the local server and the stored logins
+
+## Later
+
+- Self-hosted libraries: Navidrome, Jellyfin, Plex (Subsonic API, file tags)
+- File import and export: CSV, JSPF/XSPF, M3U
+- Docker image and a scheduled one-way sync for a home server; optional mirror mode (remove what was removed at the source, only items Reprise added)
+- Undo for library transfers (remove only the songs, albums and artists Reprise added)
+- French interface
+- Smarter matching: learn from ISRC-confirmed pairs too, with a calibration report; MusicBrainz artist aliases for kanji and hanzi names
+- Intel Mac app; signed apps if the first-launch warnings become a problem
+- Deezer: new developer apps closed since 2024/2025; public playlists are readable without one
+- Apple Music: needs a paid developer account per user
 
 ## Upstream
 
-- Minim was replaced in 0.4.0 by Reprise's own client. While it was used, 11 bugs were worked around (Spotify http redirect, cover upload; TIDAL token renewal on every request, ISRC filter dropped, old search, collection writes, barcode lookup, playlist deletion path; Qobuz password login, playlist creation, favorites type). They could still be reported to Minim, with the user's OK.
-
-## M3: smarter matching
-
-- [x] MusicBrainz bridge (on by default): ISRC to recording to other ISRCs, cached, 1 request per second
-- [x] Learning from review answers: logistic regression on the score evidence, moves a score by 0.15 at most
-- [ ] Learning from more than answers: ISRC-confirmed pairs as positives, other search results as hard negatives; calibration report so 0.95 means 95%
-- [x] Transliteration between scripts (Cyrillic, kana, hangul...) for comparison and text search
-- [ ] Kanji and hanzi names: transliteration gives Chinese readings, so Japanese names still need aliases (MusicBrainz artist aliases)
-- [ ] Evaluation report in CI: false match rate must not go up
-- [ ] Scheduled one-way sync
-
-## Done in 0.3.0
-
-- [x] YouTube Music (ytmusicapi, browser headers, no ISRC)
-- [x] Add a recording once, also across sources (id and ISRC)
-- [x] Artist answers kept a week; requests per service per day on the home page
-- [x] Add all ready transfers in one click
-
-## Next
-
-- [x] Replace Minim with Reprise's own client (0.4.0)
-- [ ] Publish on PyPI: the release workflow is ready; needs the pending publisher on pypi.org, then a GitHub Release
-- [x] Standalone apps for Windows, macOS and Linux, built by GitHub Actions (0.8.0)
-- [ ] Intel Mac build, and signed apps (paid certificates) if warnings become a problem
-
-## M4: reach
-
-- [ ] Deezer (public ISRC endpoint)
-- [ ] File import/export: CSV, JSPF/XSPF, M3U
-- [ ] Local servers via tags: Navidrome, Jellyfin, Plex
-- [ ] Apple Music (needs a paid developer account per user)
-- [ ] Deezer: new developer apps closed since 2024/2025; public playlists readable without one
-- [ ] Two-way sync with conflict handling
-- [ ] Keyboard shortcuts on the review screen
+Minim was replaced in 0.4.0. While it was used, 11 bugs were worked around (Spotify: http redirect refused, cover
+upload; TIDAL: token renewal on every request, ISRC filter dropped, old search, collection writes, barcode lookup,
+playlist deletion path; Qobuz: password login retired, playlist creation, favorites type). They could still be
+reported to Minim, with the owner's OK.
 
 ## Non-goals
 

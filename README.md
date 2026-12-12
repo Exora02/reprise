@@ -6,7 +6,7 @@
   <a href="https://github.com/Exora02/reprise/actions/workflows/tests.yml"><img src="https://github.com/Exora02/reprise/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0b0b0b" alt="License: GPL-3.0"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-0b0b0b" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/status-alpha-ec8603" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/status-beta-ec8603" alt="Status: beta">
 </p>
 
 <p align="center">
@@ -14,6 +14,7 @@
   <a href="#how-matching-works">How matching works</a> ·
   <a href="#what-moves">What moves</a> ·
   <a href="#install">Install</a> ·
+  <a href="https://github.com/Exora02/reprise/releases/latest">Download</a> ·
   <a href="#connect-your-services">Connect</a> ·
   <a href="#privacy-and-safety">Privacy</a> ·
   <a href="PLAN.md">Roadmap</a>
@@ -77,7 +78,7 @@ Spelling noise is ignored: "- 2011 Remaster" against a separate version field, "
 
 **Albums** are looked up by UPC barcode, then by title, artist and track count. Live albums, tributes and very different track lists are refused. Deluxe and standard editions are told apart, and you choose which one you want.
 
-**Artists** are never matched by name alone. A same-name artist is accepted only with evidence: it appeared on songs you already transferred, or enough of its albums exist on both sides. Otherwise you decide, with a few albums of each candidate shown.
+**Artists** are never matched by name alone. Reprise looks a few of the artist's songs up by ISRC on the destination and sees which artist holds them: that one is the match, even under another name (you confirm it then). A same-name artist holding none of those recordings is reported missing. Without recordings to compare, albums in common decide, or you do, with a few albums of each candidate shown.
 
 **The best version** is chosen in this order: available in your country, your edition choice, your explicit choice, Dolby Atmos (if you want it), bit depth and sample rate (24/192 over 24/96 over 16/44.1), original album over compilation, your remaster choice.
 
@@ -108,6 +109,14 @@ YouTube Music has no ISRC codes, so tracks to or from it are matched by title, a
 Requests are paced per service, so rate limits are rarely hit, and the home page shows how many each service received today. When a service says "too many requests", Reprise waits as told (up to a minute), halves its pace, then speeds up again slowly. When it asks for a longer wait, as Spotify does once an app's daily quota is used up, Reprise pauses that service until then and says when. Answers that rarely change (an artist's tracks and albums) are kept a week, so re-running a transfer costs few requests.
 
 If a song reaches the same destination twice (liked on Qobuz and on Spotify, say), it is added once: Reprise skips what is already there, by id and by ISRC.
+
+## Using it
+
+- **Dry run first.** Choose playlists, liked songs, albums or artists: Reprise matches everything and shows the result. Nothing is written until you press Add, and the summary then says what was added, what was already there, and opens the result on the destination.
+- **You have the last word.** Answer the items to check, or use "find" on any item to search the destination yourself and pick any result.
+- **Big libraries.** Pages of 100, a filter by title or artist, "Add all ready" for several transfers at once.
+- **Run it again.** "Sync with source" adds only what is new; "Search missing again" retries what was not found (catalogs change). Answers and matches are kept.
+- **History.** Stop a running transfer, start an interrupted one again, remove one from the list. Each one has a CSV report.
 
 ## Install
 
@@ -195,29 +204,17 @@ Qobuz has no public API, so Reprise uses the web player's access. It can break w
 
 ## Status
 
-Reprise is in alpha. The matching engine is covered by tests, including a set of tricky cases taken from real false matches. The service adapters still need a full pass against live accounts of every type. Please [open an issue](https://github.com/Exora02/reprise/issues) with the CSV report when a match is wrong: every false match becomes a test case.
+Reprise is in beta: it has run on real Spotify, TIDAL and YouTube Music libraries, and many of its rules come from those runs. Some writes have not been tried on every service yet (see the [roadmap](PLAN.md)). Please [open an issue](https://github.com/Exora02/reprise/issues) with the CSV report when a match is wrong: every false match becomes a test case.
 
 ## Development
 
 ```sh
 uv sync
 uv run pytest
+uv run reprise
 ```
 
-```
-src/reprise/
-  normalize.py   titles, version tags, artist names
-  matcher.py     vetoes, scores, best-version ranking
-  learn.py       learning from your review answers
-  musicbrainz.py other ISRCs of the same recording (opt-in)
-  vault.py       system keychain for logins
-  transfer.py    dry run, review, apply, sync
-  providers/     Spotify, TIDAL, Qobuz and YouTube Music adapters, API client, request pacing
-  web.py         local web interface
-tests/           golden matching cases, adapters, end-to-end with fake services
-```
-
-The roadmap is in [PLAN.md](PLAN.md).
+How it works, how to add a service, the service quirks, and how to release: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The roadmap to 1.0 is in [PLAN.md](PLAN.md), the history in [CHANGELOG.md](CHANGELOG.md).
 
 ## Credits and license
 

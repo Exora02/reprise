@@ -1,0 +1,137 @@
+# Development
+
+How Reprise is built, how to change it safely, and how to release it.
+
+## Run and test
+
+```sh
+uv sync
+uv run pytest            # about 75 tests, 5 seconds, no network
+uv run reprise           # the app, on http://127.0.0.1:8765
+REPRISE_HOME=/tmp/r uv run reprise --port 8790 --no-browser   # a throwaway instance
+```
+
+Tests never call a real service: adapters are tested with recorded payload shapes and `httpx.MockTransport`,
+transfers with fake services (`tests/test_transfer.py`).
+
+## Layout
+
+```
+src/reprise/
+  models.py       Track, Album, Artist, Playlist, Prefs, Candidate, Match
+  normalize.py    folding, version tags (live, remix, edit...), artist splitting, transliteration
+  matcher.py      identity (vetoes, scores, reasons) then preference (best version); tracks, albums, artists
+  learn.py        logistic regression on the evidence behind scores, trained on your answers
+  musicbrainz.py  other ISRCs of the same recording (cached, 1 request per second)
+  transfer.py     plan (dry run), recheck, decide, search yourself, apply, undo, CSV; stop and errors
+  store.py        SQLite: jobs, items, remembered matches, artist map, caches, settings
+  vault.py        logins in the system keychain, or the private database without one
+  oauth.py        browser login (PKCE) for Spotify and TIDAL
+  web.py          Starlette app, the job worker, local-only guard, remedies for errors
+  cli.py          `reprise`: port check, replaces a leftover instance, opens the browser
+  providers/
+    _http.py      pacing transport: one request per slot, Retry-After, pause on long waits
+    _api.py       JSON client and OAuth client (renewal on expiry or after a 401)
+    spotify.py, tidal.py, qobuz.py, youtube.py
+  templates/      Jinja pages; macros.html holds the pager
+packaging/        PyInstaller entry point and build script for the apps
+```
+
+## How a transfer runs
+
+1. **Plan** (`transfer.plan`): list the source items, then match each one. Settled results (matched, or answered
+   by you) are reused from `matches`; uncertain and missing ones are matched again. Nothing is written.
+2. **Review**: items "to check" wait for an answer. Any item can also be searched by hand (`search_yourself`).
+   Answers go to `matches` with `decided_by = 'user'` and retrain the model.
+3. **Apply** (`transfer.apply`): list what the destination already has, skip it by id and by ISRC, add the rest in
+   steps of 100, copy the description and cover of a new playlist, and record the result for the summary.
+
+Job states: `queued`, `planning`, `review`, `ready`, `adding`, `applied`, plus `stopping`, `stopped`,
+`interrupted` (found at startup), `failed`, `undone`. One worker thread runs jobs in order; `_check` between steps
+makes Stop and Remove work.
+
+Errors: a failing item is recorded as "could not check" and the job goes on; 5 errors in a row, or any 401, 403
+or 429 from a service, stop the job (`Stopped`). A Retry-After over 60 seconds raises `TooLongToWait`, and the
+service is paused until then (`paused.<service>` setting).
+
+## Matching
+
+Identity first, preference second (`matcher.py`):
+
+- **Tracks**: ISRC lookup, then MusicBrainz links, then text search. Hard vetoes: extra title words, other primary
+  artist, strict version tags (live, remix and remixer, acoustic, instrumental, karaoke, cover, sped up, slowed,
+  demo, re-recorded, other language), length off by more than 10 s. Same ISRC and same length can overrule a
+  label-only difference (renamed artist, a remix tag one side left out). Scores: 0.95 and up is added, 0.6 to
+  0.95 is asked, below is missing (configurable).
+- **Albums**: UPC, then title, artist and track count; deluxe and standard editions told apart.
+- **Artists**: never by name alone. Evidence in order: artist ids learned from matched songs, the destination
+  artist holding the source artist's recordings (ISRC), album titles in common. A same-name artist holding none of
+  the recordings scores 0.3.
+- **Learning**: positives are the versions you picked, negatives the candidates of a "No match". It can move an
+  uncertain score by 0.15 and never lowers a certain one.
+- **Preference**: available, edition, explicit, Atmos, bit depth and sample rate, album over compilation,
+  remaster.
+
+Every false match found live should become a case in `tests/test_matcher.py`.
+
+## Adding a service
+
+A provider is a class in `providers/` registered in `providers/__init__.py`. It needs:
+
+- `name`, `label`, `fields` (what the connect form asks), `secrets` (fields kept in the vault), `steps` and `help`
+  (the guided setup; `{redirect}` becomes the address with a copy button), `rate` (requests per second);
+- login: either `fields` only, or `start_login` / `finish_login` (see `oauth.BrowserLogin`, or Qobuz);
+- `__init__(..., tokens=None)` raising `LookupError` without a usable login, `tokens()`, and a `pacer`;
+- library: `playlists`, `playlist`, `playlist_tracks` (`LIKED` for liked songs), `saved_albums`,
+  `followed_artists`;
+- catalog: `by_isrc`, `search`, `by_upc`, `search_albums`, `search_artists`, `artist_albums`, optionally
+  `artist_tracks`;
+- writes: `create_playlist`, `add_tracks` (`LIKED` saves), `save_albums`, `follow_artists`, `delete_playlist`,
+  optionally `set_cover` with `cover_max_bytes`;
+- `link(target)`: where to see the result.
+
+Errors must start with the HTTP status (`ApiError`), so refusals stop a job cleanly.
+
+## Service notes
+
+- **Spotify**: personal apps need a Premium owner, allow 5 users, and have a daily request quota (a long
+  Retry-After when used up). Search returns 10 results at most; artist albums are read 10 at a time. Library writes
+  go through `PUT /me/library`; playlist items through `/playlists/{id}/items`.
+- **TIDAL**: JSON:API. Search is `GET /searchResults?filter[query]=...`. Collection endpoints use `me` and take no
+  `countryCode`. Relationship writes take 50 items at most. Playlist covers: create an artwork, upload, attach.
+- **Qobuz**: no public API. The app id and OAuth key come from the web player's bundle; login through
+  `qobuz.com/signin/oauth`, which returns to the root URL with `?code_autorisation=`. No custom playlist covers.
+- **YouTube Music**: ytmusicapi with browser headers (cleaned of Windows line ends). No ISRC, so matching relies on
+  title, artists, length and album; search keeps official songs. Likes go one request per song.
+
+## Data
+
+`store.py` creates tables with `CREATE TABLE IF NOT EXISTS` and adds later columns in `Store.__init__`. When adding
+a column, append it to that list so existing databases follow. Data folder: `REPRISE_HOME`, else
+`~/.local/share/reprise` on Linux, `%LOCALAPPDATA%\Reprise` on Windows, `~/Library/Application Support/Reprise` on
+macOS (an existing `~/.local/share/reprise` is kept everywhere).
+
+## Releasing
+
+1. Update `version` in `pyproject.toml` (the only place: the code reads it at run time) and add a dated section to
+   `CHANGELOG.md`. Minor version for features, patch for fixes.
+2. Commit, tag `vX.Y.Z` (annotated), push the commit and the tag.
+3. Publish a GitHub Release for the tag. `release.yml` then runs the tests, builds and smoke-tests the apps on
+   Windows, macOS and Linux and attaches them, and publishes to PyPI with Trusted Publishing.
+
+To check the app builds without releasing, run the release workflow by hand (Actions, release, Run workflow): the
+apps come out as artifacts and PyPI is skipped. Locally: `./packaging/build.sh` builds the app for the current
+system into `dist/`.
+
+## Live-test checklist
+
+Run before calling a version stable. Use small test playlists and remove what was added afterwards.
+
+1. Connect each service from scratch with the guided steps; disconnect and Reconnect one.
+2. For each source and destination pair: transfer a 3-song playlist, Add, Open on the destination, Delete created
+   playlist.
+3. Liked songs, saved albums, followed artists to each destination, from a source with only 1 or 2 of them.
+4. Find it yourself on a missing item; change a matched one.
+5. A large library: pages, filter, Add all.
+6. Leave Reprise running more than an hour, then sync (token renewal).
+7. The apps on Windows and macOS: first launch, logins kept after an update, Ctrl+C or closing the window stops it.
