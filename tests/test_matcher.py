@@ -243,3 +243,39 @@ def test_untitled_source_track_is_not_searched():
             return []
 
     assert find(T("", "", duration=None), Spy([]), Prefs()).status == "missing" and searched == []
+
+
+def test_artist_recognized_by_its_recordings_not_its_name():
+    class Src(ArtistCatalog):
+        def search(self, q):
+            return [T("Pompeii", "Bastille", id="t1", isrc="GB1", artist_ids=("bastille-spotify",)),
+                    T("Other band song", "Bastille Day", id="t2", isrc="XX", artist_ids=("someone-else",))]
+
+    class Dst(ArtistCatalog):
+        def by_isrc(self, isrc):
+            return [T("Pompeii", "Bastille", id="d1", isrc=isrc, artist_ids=("bastille-tidal",))] if isrc == "GB1" else []
+
+    dst = Dst([R("Bastille", "bastille-other"), R("Bastille", "bastille-tidal")], {})
+    m = find(R("Bastille", "bastille-spotify"), dst, Prefs(), src_catalog=Src([], {}))
+    assert m.status == "matched" and m.best.id == "bastille-tidal"
+
+
+def test_same_name_without_shared_recordings_is_asked():
+    # NOEL on Spotify is not Noel on TIDAL: their recordings live under another TIDAL artist.
+    class Src(ArtistCatalog):
+        def search(self, q):
+            return [T("Track", "NOEL", id="t1", isrc="N1", artist_ids=("noel-spotify",))]
+
+    class Dst(ArtistCatalog):
+        def by_isrc(self, isrc):
+            return [T("Track", "NOEL", id="d1", isrc=isrc, artist_ids=("not-listed",))]
+
+    dst = Dst([R("Noel", "noel-tidal")], {"noel-tidal": ["Something Else"]})
+    m = find(R("NOEL", "noel-spotify"), dst, Prefs(), src_catalog=Src([], {"noel-spotify": ["Mine"]}))
+    assert m.status != "matched"
+
+
+def test_album_lists_of_different_lengths_still_compare():
+    src_cat = ArtistCatalog([], {"src": [f"Single {i}" for i in range(17)] + ["Bad Blood", "Wild World", "Doom Days"]})
+    dst = ArtistCatalog([R("Bastille", "b")], {"b": ["Bad Blood", "Wild World", "Doom Days", "Give Me The Future"]})
+    assert find(R("Bastille", "src"), dst, Prefs(), src_catalog=src_cat).status == "matched"

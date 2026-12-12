@@ -241,12 +241,15 @@ def _artist_name(name: str) -> str:
     return n[4:] if n.startswith("the ") else n
 
 
-def compare_artist(src: Artist, cand: Artist, overlap: float | None, known: bool) -> Candidate:
-    """overlap: share of the source artist's album titles found on the candidate (None if unknown)."""
+def compare_artist(src: Artist, cand: Artist, overlap: float | None, known: bool, same_tracks: int = 0) -> Candidate:
+    """overlap: share of album titles in common (None if unknown). same_tracks: the artist's recordings
+    (by ISRC) found under this candidate on the destination."""
     if _artist_name(src.title) != _artist_name(cand.title):
         return _done(cand, 0.0, [f"name differs: '{src.title}' vs '{cand.title}'"])
     if known:
         return _done(cand, 0.99, ["seen on tracks you transferred"])
+    if same_tracks:
+        return _done(cand, 0.99, [f"{same_tracks} of the artist's recordings (same ISRC) are under this artist"])
     if overlap is None:
         return _done(cand, 0.8, ["same name, catalog not compared"])
     if overlap >= 0.3:
@@ -254,6 +257,20 @@ def compare_artist(src: Artist, cand: Artist, overlap: float | None, known: bool
     if overlap > 0:
         return _done(cand, 0.85, [f"only {overlap:.0%} of albums in common"])
     return _done(cand, 0.6, ["same name, no albums in common"])
+
+
+def _recordings_evidence(src: Artist, src_catalog: Catalog, dst: Catalog, tries: int = 3) -> dict[str, int]:
+    """Which destination artists hold this artist's recordings: look a few of the source artist's tracks up
+    by ISRC on the destination and count the artist ids found. Exact, and independent of names."""
+    hits: dict[str, int] = {}
+    try:
+        tracks = [t for t in src_catalog.search(src.title) if src.id in t.artist_ids and t.isrc][:tries]
+        for t in tracks:
+            for aid in {aid for found in dst.by_isrc(t.isrc) for aid in found.artist_ids}:
+                hits[aid] = hits.get(aid, 0) + 1
+    except Exception:  # evidence only: without it the artist is compared by albums, or asked about
+        pass
+    return hits
 
 
 def _discography(catalog: Catalog, artist_id: str) -> list[str]:
@@ -331,19 +348,26 @@ def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = No
     elif isinstance(src, Artist):
         found = dst.search_artists(src.title)
         named = {a.id for a in found if _artist_name(a.title) == _artist_name(src.title)}
-        # Discographies cost requests: fetched only for same-name candidates not already known.
-        src_albums = _discography(src_catalog, src.id) if src_catalog and named - {known_artist} else []
+        unknown = named - {known_artist}
+        # Strongest evidence after your own transfers: the same recordings (ISRC) under the same artist.
+        hits = _recordings_evidence(src, src_catalog, dst) if src_catalog and unknown else {}
+        # Weaker evidence, only when recordings settle nothing: album titles in common.
+        compare_albums = src_catalog and unknown and not any(hits.get(i) for i in unknown)
+        src_albums = _discography(src_catalog, src.id) if compare_albums else []
         src_titles = _album_titles(src_albums)
         if src_albums:
             src = replace(src, albums=tuple(src_albums[:4]))
         for a in found:
             overlap = None
-            if a.id in named and a.id != known_artist:
+            if compare_albums and a.id in unknown:
                 albums = _discography(dst, a.id)
                 a = replace(a, albums=tuple(albums[:4]))
-                if src_titles:
-                    overlap = len(src_titles & _album_titles(albums)) / len(src_titles)
-            seen.setdefault(a.id, compare_artist(src, a, overlap, a.id == known_artist))
+                dst_titles = _album_titles(albums)
+                if src_titles and dst_titles:
+                    common = len(src_titles & dst_titles)
+                    # Lists are cut and ordered differently per service: compare to the shorter one.
+                    overlap = 1.0 if common >= 3 else common / min(len(src_titles), len(dst_titles))
+            seen.setdefault(a.id, compare_artist(src, a, overlap, a.id == known_artist, hits.get(a.id, 0)))
 
     m = rank(src, list(seen.values()), prefs)
     m.source = src

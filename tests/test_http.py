@@ -29,3 +29,16 @@ def test_paces_requests():
     for _ in range(6):
         client.get("https://x/")
     assert time.monotonic() - start >= 5 / 20 * 0.9
+
+
+def test_a_long_wait_stops_instead_of_hanging():
+    import pytest
+
+    from reprise.providers._http import TooLongToWait
+
+    client = httpx.Client(transport=PacedTransport(
+        httpx.MockTransport(lambda r: httpx.Response(429, headers={"retry-after": "3600"})), Pacer(100)))
+    start = time.monotonic()
+    with pytest.raises(TooLongToWait) as e:
+        client.get("https://api.spotify.com/v1/me")
+    assert time.monotonic() - start < 1 and str(e.value).startswith("429") and "60 min" in str(e.value)

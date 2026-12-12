@@ -14,6 +14,11 @@ import time
 import httpx
 
 RETRY_STATUS = {429, 502, 503, 504}
+MAX_WAIT = 60  # seconds; a longer "come back later" (quota exceeded) stops the job instead of hanging it
+
+
+class TooLongToWait(httpx.HTTPError):
+    """Starts with the status code so the transfer recognizes a refusal and stops cleanly."""
 
 
 class Pacer:
@@ -63,6 +68,10 @@ class PacedTransport(httpx.BaseTransport):
                 return resp
             pause = _retry_after(resp, attempt)
             resp.close()
+            if pause > MAX_WAIT:
+                minutes = max(1, round(pause / 60))
+                raise TooLongToWait(f"{resp.status_code} {request.url.host} asks to wait about {minutes} min "
+                                    "before the next request (rate limit or quota). Try again later.")
             self.pacer.slow_down(pause)
         raise AssertionError("unreachable")
 
