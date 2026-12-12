@@ -230,6 +230,16 @@ class Qobuz:
             else:
                 self.api.request("POST", "playlist/addTracks", params={"playlist_id": playlist_id, "track_ids": ids})
 
+    def remove_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
+        """Remove every occurrence: Qobuz removes playlist entries by their playlist_track_id."""
+        wanted = set(track_ids)
+        entries = [str(t["playlist_track_id"]) for t in self._pages("playlist/get", "tracks", playlist_id=playlist_id,
+                                                                    extra="tracks")
+                   if str(t.get("id")) in wanted and t.get("playlist_track_id")]
+        for k in range(0, len(entries), 50):
+            self.api.request("POST", "playlist/deleteTracks",
+                             data={"playlist_id": playlist_id, "playlist_track_ids": ",".join(entries[k:k + 50])})
+
     def save_albums(self, ids: list[str]) -> None:
         for k in range(0, len(ids), 50):
             self.api.request("POST", "favorite/create", data={"album_ids": ",".join(ids[k:k + 50])})

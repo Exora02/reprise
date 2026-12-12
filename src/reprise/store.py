@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS artist_map (
 CREATE TABLE IF NOT EXISTS musicbrainz (isrc TEXT PRIMARY KEY, isrcs TEXT NOT NULL, fetched_at TEXT NOT NULL);
 -- Slow, stable answers kept for a while to spare request quotas (an artist's tracks and albums).
 CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT NOT NULL, fetched_at REAL NOT NULL);
+-- Two-way sync baseline: what each side held after the last sync, and which source item is which destination item.
+CREATE TABLE IF NOT EXISTS sync_seen (
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, side TEXT NOT NULL, item_id TEXT NOT NULL,
+  PRIMARY KEY (job_id, side, item_id)
+);
+CREATE TABLE IF NOT EXISTS sync_pairs (
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, src_id TEXT NOT NULL, dst_id TEXT NOT NULL,
+  PRIMARY KEY (job_id, src_id, dst_id)
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -105,9 +114,12 @@ class Store:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(_SCHEMA)
         # Columns added after the first release: add them to existing databases.
-        for table, column in (("jobs", "notes"), ("jobs", "meta"), ("items", "note"), ("jobs", "result")):
+        for table, column, kind in (("jobs", "notes", "TEXT"), ("jobs", "meta", "TEXT"), ("items", "note", "TEXT"),
+                                    ("jobs", "result", "TEXT"), ("jobs", "sync_mode", "TEXT"),
+                                    ("jobs", "sync_every", "TEXT"), ("jobs", "next_sync", "REAL"),
+                                    ("jobs", "last_sync", "REAL")):
             if column not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
-                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.lock = threading.Lock()
 
     def _exec(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
@@ -180,6 +192,40 @@ class Store:
              "candidates": load_candidates(r["candidates"]), "decided_by": r["decided_by"], "note": r["note"]}
             for r in rows
         ]
+
+    # sync
+
+    def baseline(self, job_id: int) -> tuple[set[str], set[str], set[tuple[str, str]]] | None:
+        """(source ids, destination ids, pairs) after the last two-way sync, or None before the first one."""
+        seen = self._exec("SELECT side, item_id FROM sync_seen WHERE job_id = ?", (job_id,))
+        if not seen and not self.get_setting(f"synced.{job_id}"):
+            return None
+        pairs = {(r["src_id"], r["dst_id"]) for r in self._exec("SELECT * FROM sync_pairs WHERE job_id = ?", (job_id,))}
+        return ({r["item_id"] for r in seen if r["side"] == "src"}, {r["item_id"] for r in seen if r["side"] == "dst"},
+                pairs)
+
+    def save_baseline(self, job_id: int, src_ids: set[str], dst_ids: set[str], pairs: set[tuple[str, str]]) -> None:
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM sync_seen WHERE job_id = ?", (job_id,))
+            self.db.execute("DELETE FROM sync_pairs WHERE job_id = ?", (job_id,))
+            self.db.executemany("INSERT INTO sync_seen VALUES (?, ?, ?)",
+                                [(job_id, "src", i) for i in src_ids] + [(job_id, "dst", i) for i in dst_ids])
+            self.db.executemany("INSERT INTO sync_pairs VALUES (?, ?, ?)", [(job_id, a, b) for a, b in pairs])
+        self.set_setting(f"synced.{job_id}", True)
+
+    def clear_baseline(self, job_id: int) -> None:
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM sync_seen WHERE job_id = ?", (job_id,))
+            self.db.execute("DELETE FROM sync_pairs WHERE job_id = ?", (job_id,))
+        self.delete_setting(f"synced.{job_id}")
+
+    def due_syncs(self, now: float) -> list:
+        return self._exec("SELECT * FROM jobs WHERE sync_mode IN ('oneway', 'twoway') AND next_sync <= ? "
+                          "AND state NOT IN ('queued', 'planning', 'adding', 'stopping')", (now,))
+
+    def trim_items(self, job_id: int, count: int) -> None:
+        """Drop rows past the end of the source list (tracks removed from the source since last time)."""
+        self._exec("DELETE FROM items WHERE job_id = ? AND pos >= ?", (job_id, count))
 
     def item(self, job_id: int, pos: int) -> dict | None:
         rows = self._items_where("job_id = ? AND pos = ?", (job_id, pos))

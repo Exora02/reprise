@@ -115,7 +115,8 @@ If a song reaches the same destination twice (liked on Qobuz and on Spotify, say
 - **Dry run first.** Choose playlists, liked songs, albums or artists: Reprise matches everything and shows the result. Nothing is written until you press Add, and the summary then says what was added, what was already there, and opens the result on the destination.
 - **You have the last word.** Answer the items to check, or use "find" on any item to search the destination yourself and pick any result.
 - **Big libraries.** Pages of 100, a filter by title or artist, "Add all ready" for several transfers at once.
-- **Run it again.** "Sync with source" adds only what is new; "Search missing again" retries what was not found (catalogs change). Answers and matches are kept.
+- **Keep in sync.** Any transfer can sync every hour, day or week. One way: the destination playlist becomes a copy of the source. Two ways: adding or removing a track on either side does the same on the other (Spotify collaborative playlists included). Liked songs, albums and artists only ever gain items. Reprise must be running for scheduled syncs (a home server suits it).
+- **Run it again by hand.** "Sync now", "Check the source again" (matches what is new), "Search missing again" (catalogs change). Answers and matches are kept.
 - **History.** Stop a running transfer, start an interrupted one again, remove one from the list. Each one has a CSV report.
 
 ## Install

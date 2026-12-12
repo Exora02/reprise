@@ -9,6 +9,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 - Matching tested on live Spotify to TIDAL and Spotify to YouTube Music transfers; many fixes came from them.
 - Own API client for Spotify, TIDAL and Qobuz since 0.4.0 (Minim removed).
 - Apps for Windows, macOS (Apple silicon) and Linux, and the package on PyPI, published by `release.yml`.
+- Sync since 0.9.0: one way or two ways, hourly, daily or weekly; playlists only lose tracks, libraries only gain.
 
 ## Road to 1.0
 
@@ -16,7 +17,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 
 **Proven on real accounts**
 - [ ] Each kind of item, in each direction between the four services, at least once (see the live-test checklist in docs/DEVELOPMENT.md)
-- [ ] Writes never run live yet: TIDAL liked songs, albums, artists and playlist deletion; Qobuz playlist creation; YouTube Music writes
+- [ ] Writes never run live yet: TIDAL liked songs, albums, artists and playlist deletion; Qobuz playlist creation; YouTube Music writes; playlist track removal on every service (used by sync)
 - [ ] Token renewal over more than an hour, a quota pause and its resume
 - [ ] One library of 5000+ tracks from end to end
 - [ ] The "Open on ..." library links, checked per service
@@ -44,7 +45,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 
 - Self-hosted libraries: Navidrome, Jellyfin, Plex (Subsonic API, file tags)
 - File import and export: CSV, JSPF/XSPF, M3U
-- Docker image and a scheduled one-way sync for a home server; optional mirror mode (remove what was removed at the source, only items Reprise added)
+- Docker image for a home server, with host, public address and optional password settings (next: 0.10.0)
 - Undo for library transfers (remove only the songs, albums and artists Reprise added)
 - French interface
 - Smarter matching: learn from ISRC-confirmed pairs too, with a calibration report; MusicBrainz artist aliases for kanji and hanzi names

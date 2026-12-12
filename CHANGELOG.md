@@ -2,6 +2,22 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.9.0 (2026-12-12)
+
+### Added
+- Keep in sync: any transfer can sync every hour, day or week, or on demand with "Sync now".
+  - One way: the destination playlist becomes a copy of the source. Tracks added there by hand are removed, with a clear warning.
+  - Two ways: adding or removing a track on either side does the same on the other, from the second sync on. Works with Spotify collaborative playlists.
+  - Liked songs, albums and artists only ever gain items, in one or both directions.
+  - Paused services (daily quota) postpone a sync instead of failing it.
+- Removing tracks from playlists on Spotify, TIDAL, Qobuz and YouTube Music.
+
+### Fixed
+- When a source playlist shrank, its removed tracks stayed in the transfer and could be added again.
+
+### Changed
+- "Sync with source" is now "Check the source again" (it matches, it does not write).
+
 ## 0.8.1 (2026-12-12)
 
 ### Fixed

@@ -48,7 +48,7 @@
   <div>
     <a href="/jobs/{{ j.id }}" class="grow" style="text-decoration:none">
       <span class="t">{{ j.name }}</span>
-      <span class="s">{{ providers[j.src].label }} to {{ providers[j.dst].label }}{% if label[j.state] %} · {{ label[j.state] }}{% endif %}</span>
+      <span class="s">{{ providers[j.src].label }} {{ "and" if j.sync_mode == "twoway" else "to" }} {{ providers[j.dst].label }}{% if label[j.state] %} · {{ label[j.state] }}{% endif %}{% if j.sync_mode %} · synced every {{ {"hourly": "hour", "daily": "day", "weekly": "week"}[j.sync_every or "daily"] }}{% endif %}</span>
     </a>
     <span class="end mono num">
       <span class="st matched">{{ c.matched or 0 }} ✓</span>

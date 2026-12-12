@@ -219,6 +219,15 @@ class YouTubeMusic:
         for k in range(0, len(track_ids), 50):
             self.c.add_playlist_items(playlist_id, track_ids[k:k + 50], duplicates=False)
 
+    def remove_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
+        """Remove every occurrence: YouTube Music needs each entry's setVideoId."""
+        wanted = set(track_ids)
+        entries = [{"videoId": t["videoId"], "setVideoId": t["setVideoId"]}
+                   for t in self.c.get_playlist(playlist_id, limit=None).get("tracks", [])
+                   if t.get("videoId") in wanted and t.get("setVideoId")]
+        for k in range(0, len(entries), 50):
+            self.c.remove_playlist_items(playlist_id, entries[k:k + 50])
+
     def save_albums(self, ids: list[str]) -> None:
         from ytmusicapi.models.content.enums import LikeStatus
 

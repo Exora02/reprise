@@ -18,7 +18,15 @@
   <p class="lede">Stopping after the current step…</p>
 {% elif job.state == "applied" %}
   {% set dst = providers[job.dst].label %}
-  {% if result %}
+  {% if result and result.sync %}
+  {% set src_label = providers[job.src].label %}
+  <p class="lede" style="color:var(--text)">Synced{% if job.last_sync %} {{ job.last_sync | when }}{% endif %}:
+    {{ ["+" ~ result.to_dst ~ " to " ~ dst, ("−" ~ result.removed_dst ~ " from " ~ dst) if result.removed_dst else "",
+        ("+" ~ result.to_src ~ " to " ~ src_label) if result.to_src else "", ("−" ~ result.removed_src ~ " from " ~ src_label) if result.removed_src else ""]
+       | select | join(", ") }}.</p>
+  {% if result.not_back %}<p class="note" style="margin-top:6px">Not found on {{ src_label }}, so not copied back: {{ result.not_back | join(", ") }}.</p>{% endif %}
+  {% if result.missing or result.review %}<p class="note" style="margin-top:6px">Left out: {{ [(result.missing ~ " missing") if result.missing else "", (result.review ~ " still to check") if result.review else ""] | select | join(" and ") }}.</p>{% endif %}
+  {% elif result %}
   <p class="lede" style="color:var(--text)">Added {{ result.added }} to {{ dst }}.
     {%- if result.already %} {{ result.already }} {{ "was" if result.already == 1 else "were" }} already there.{% endif %}</p>
   {% if result.missing or result.review %}<p class="note" style="margin-top:6px">Left out:
@@ -77,7 +85,7 @@
 <div class="links">
   {% if job.state in ["ready", "review", "applied"] %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck"><button class="link">Search missing again</button></form>
-  <form class="inline" method="post" action="/jobs/{{ job.id }}/replan"><button class="link">Sync with source</button></form>
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/replan"><button class="link">Check the source again</button></form>
   {% endif %}
   {% if not running %}<a class="link" href="/jobs/{{ job.id }}/report.csv">CSV report</a>{% endif %}
   {% if job.state == "applied" and job.created_playlist %}
@@ -85,6 +93,48 @@
   {% endif %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/delete" onsubmit="return confirm('Remove this transfer from your history? Nothing is deleted on the services, and your answers are kept.')"><button class="link">Remove from history</button></form>
 </div>
+
+{% if not running and job.state != "undone" %}
+{% set library = job.src_playlist.startswith("__") %}
+{% set a, b = providers[job.src].label, providers[job.dst].label %}
+<h2>Keep in sync</h2>
+<form method="post" action="/jobs/{{ job.id }}/sync-settings" class="sync">
+  <label class="opt"><input type="radio" name="mode" value="off" {% if not job.sync_mode %}checked{% endif %}>
+    <span class="grow"><span class="t">Off</span><span class="s">Reprise only acts when you press a button.</span></span></label>
+  <label class="opt"><input type="radio" name="mode" value="oneway" {% if job.sync_mode == "oneway" %}checked{% endif %}>
+    <span class="grow"><span class="t">One way: {{ a }} to {{ b }}</span>
+    {% if library %}<span class="s">What is new on {{ a }} is added to {{ b }}. Nothing is ever removed.</span>
+    {% else %}<span class="s">The {{ b }} playlist becomes a copy of the {{ a }} playlist.</span>
+    <span class="s warn">Anything in the {{ b }} playlist that is not in the {{ a }} playlist is removed at each sync, including tracks you or others added there by hand.</span>{% endif %}</span></label>
+  <label class="opt"><input type="radio" name="mode" value="twoway" {% if job.sync_mode == "twoway" %}checked{% endif %}>
+    <span class="grow"><span class="t">Two ways: {{ a }} and {{ b }}</span>
+    {% if library %}<span class="s">What is new on either side is added to the other. Nothing is ever removed.</span>
+    {% else %}<span class="s">Adding or removing a track on one side does the same on the other, from the second sync on. Collaborators' changes count too.</span>
+    <span class="s warn">Both playlists must be editable by you: yours, or collaborative on Spotify.</span>{% endif %}</span></label>
+  <div class="row-end">
+    <label class="f" for="every" style="margin:0">Every</label>
+    <select id="every" name="every" style="width:auto">
+      {% for v, l in [("hourly", "hour"), ("daily", "day"), ("weekly", "week")] %}
+      <option value="{{ v }}" {% if (job.sync_every or "daily") == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+    <button class="btn">Save</button>
+  </div>
+</form>
+{% if job.sync_mode %}
+<div class="links" style="margin-top:8px">
+  <span class="dim">{% if job.last_sync %}Last sync {{ job.last_sync | when }}. {% endif %}Next {{ job.next_sync | when }}.</span>
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/sync"><button class="link">Sync now</button></form>
+</div>
+{% endif %}
+<style>
+  .sync .opt { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border-bottom: 1px solid var(--rule); cursor: pointer; }
+  .sync .opt:first-child { border-top: 1px solid var(--rule); }
+  .sync .opt input { margin-top: 3px; }
+  .sync .opt:has(input:checked) { background: var(--raise); box-shadow: inset 2px 0 0 var(--accent); }
+  .sync .warn { color: var(--accent-ink); }
+  .row-end { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+</style>
+{% endif %}
 
 <h2>{% if status %}{{ word[status] | capitalize }} · <a href="/jobs/{{ job.id }}" class="dim" style="font-weight:400">show all</a>{% else %}Tracklist{% endif %}</h2>
 <form class="filter" method="get">

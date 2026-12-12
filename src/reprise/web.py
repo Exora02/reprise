@@ -28,6 +28,7 @@ from .store import Store
 from .vault import Vault
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+templates.env.filters["when"] = lambda ts: datetime.fromtimestamp(ts).strftime("%a %d %b, %H:%M") if ts else ""
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
 
 
@@ -99,6 +100,30 @@ class App:
         self.jobs: queue.Queue = queue.Queue()
         store.interrupt_running()
         threading.Thread(target=self._worker, daemon=True).start()
+        threading.Thread(target=self._scheduler, daemon=True).start()
+
+    def _scheduler(self) -> None:
+        while True:
+            time.sleep(30)
+            try:
+                self.run_due_syncs()
+            except Exception:  # never let one bad job stop the scheduling of the others
+                traceback.print_exc()
+
+    def run_due_syncs(self, now: float | None = None) -> None:
+        """Start the syncs whose time has come. A paused service postpones them; the next run is set before
+        starting, so a slow sync is never started twice."""
+        now = now or time.time()
+        for j in self.store.due_syncs(now):
+            if j["src"] not in self.providers or j["dst"] not in self.providers:
+                continue
+            pauses = [u for u in (self.paused(j["src"]), self.paused(j["dst"])) if u]
+            if pauses:
+                self.store.update_job(j["id"], next_sync=max(pauses) + 60)
+                continue
+            self.store.update_job(j["id"], next_sync=now + transfer.EVERY.get(j["sync_every"] or "daily", 86400))
+            self.submit(j["id"], lambda j=j: transfer.sync(self.store, j["id"], self.client(j["src"]),
+                                                           self.client(j["dst"])), (j["src"], j["dst"]))
 
     def _worker(self) -> None:
         while True:
@@ -384,8 +409,11 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             "apply": lambda: transfer.apply(st, job_id, dst()),
             "recheck": lambda: transfer.recheck(st, job_id, app.client(j["src"]), dst()),
             "replan": lambda: transfer.plan(st, job_id, app.client(j["src"]), dst()),
+            "sync": lambda: transfer.sync(st, job_id, app.client(j["src"]), dst()),
             "undo": lambda: transfer.undo(st, job_id, dst()),
-        }[what]
+        }.get(what)
+        if fn is None:
+            return back(f"/jobs/{job_id}")
         # Adding and undoing only talk to the destination: a paused source must not block them.
         app.submit(job_id, fn, (j["dst"],) if what in ("apply", "undo") else (j["src"], j["dst"]))
         return back(f"/jobs/{job_id}")
@@ -394,6 +422,25 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         """Lets a newly started Reprise replace this one (see cli.py). Only local, same-site requests get here."""
         threading.Timer(0.3, os._exit, (0,)).start()  # every database write is already committed
         return PlainTextResponse("bye")
+
+    async def sync_settings(request: Request):
+        job_id = request.path_params["id"]
+        j = st.job(job_id)
+        form = await request.form()
+        mode = form.get("mode") if form.get("mode") in ("oneway", "twoway") else None
+        every = form.get("every") if form.get("every") in transfer.EVERY else "daily"
+        if not j:
+            return back("/")
+        if mode is None:
+            st.update_job(job_id, sync_mode=None, next_sync=None)
+        else:
+            # Turning sync on (or changing direction) runs it soon; a new schedule counts from the last run.
+            soon = j["sync_mode"] != mode or not j["next_sync"]
+            nxt = time.time() + 5 if soon else (j["last_sync"] or time.time()) + transfer.EVERY[every]
+            if mode == "twoway" and j["sync_mode"] != "twoway":
+                st.clear_baseline(job_id)  # a fresh start: the first two-way run only adds, never removes
+            st.update_job(job_id, sync_mode=mode, sync_every=every, next_sync=nxt)
+        return back(f"/jobs/{job_id}")
 
     def report(request: Request):
         job_id = request.path_params["id"]
@@ -429,6 +476,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/jobs/{id:int}/find/{pos:int}", find, methods=["GET", "POST"]),
         Route("/jobs/{id:int}/review", save_review, methods=["POST"]),
         Route("/jobs/{id:int}/report.csv", report),
+        Route("/jobs/{id:int}/sync-settings", sync_settings, methods=["POST"]),
         Route("/jobs/{id:int}/{action:str}", action, methods=["POST"]),
         Route("/settings", settings, methods=["GET", "POST"]),
         Route("/quit", quit_, methods=["POST"]),

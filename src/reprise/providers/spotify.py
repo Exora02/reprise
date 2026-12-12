@@ -200,6 +200,12 @@ class Spotify(BrowserLogin):
         for k in range(0, len(uris), 100):
             self.api.request("POST", f"playlists/{playlist_id}/items", json={"uris": uris[k:k + 100]})
 
+    def remove_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
+        """Remove every occurrence of these tracks from a playlist (yours, or collaborative)."""
+        uris = [{"uri": f"spotify:track:{i}"} for i in dict.fromkeys(track_ids)]
+        for k in range(0, len(uris), 100):
+            self.api.request("DELETE", f"playlists/{playlist_id}/items", json={"items": uris[k:k + 100]})
+
     def save_albums(self, ids: list[str]) -> None:
         self._save("album", ids)
 

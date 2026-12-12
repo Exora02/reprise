@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import time
 from typing import Protocol
 
 import httpx
@@ -29,6 +30,7 @@ class Provider(Catalog, Protocol):
     def followed_artists(self) -> list[Artist]: ...
     def create_playlist(self, name: str, description: str) -> str: ...
     def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None: ...
+    def remove_tracks(self, playlist_id: str, track_ids: list[str]) -> None: ...
     def save_albums(self, ids: list[str]) -> None: ...
     def follow_artists(self, ids: list[str]) -> None: ...
     def delete_playlist(self, playlist_id: str) -> None: ...
@@ -208,6 +210,7 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
             _learn(store, item, m)
         store.put_item(job_id, pos, item, m, by)
         store.update_job(job_id, done=pos + 1)
+    store.trim_items(job_id, len(items))  # the source may have shrunk since last time
     store.update_job(job_id, state=_finish_state(store, job_id))
 
 
@@ -316,6 +319,105 @@ def _unique(picks: list[Item]) -> list[Item]:
             out.append(p)
         seen |= keys
     return out
+
+
+EVERY = {"hourly": 3600, "daily": 24 * 3600, "weekly": 7 * 24 * 3600}
+
+
+def sync(store: Store, job_id: int, src: Provider, dst: Provider) -> dict:
+    """One sync run. Playlists:
+    - one way: the destination playlist becomes a copy of the source (what is not in the source is removed,
+      even tracks added there by hand), except tracks that could still be an uncertain item's match;
+    - two ways: additions and removals on either side reach the other, compared with the last sync.
+    Liked songs, albums and artists: additions only, in the chosen direction(s); never removals."""
+    plan(store, job_id, src, dst)  # re-read the source; settled matches are reused, new items matched
+    job = store.job(job_id)
+    _check(store, job_id)
+    mode, library = job["sync_mode"] or "oneway", job["src_playlist"] in LIBRARY
+    items = store.items(job_id)
+    picks = {i["src"].id: i["best"] for i in items if i["status"] == "matched"}
+    store.update_job(job_id, state="adding", total=0, done=0)
+
+    target = job["src_playlist"] if library else job["dst_playlist"]
+    if not target:  # a playlist never added yet: create it, as Add does
+        description = json.loads(job["meta"] or "{}").get("description") or ""
+        target = dst.create_playlist(job["name"], description)
+        store.update_job(job_id, dst_playlist=target, created_playlist=1)
+        copy_details(store, job_id, dst)
+    present = {x.id: x for x in _list(dst, target)}
+    isrcs_there = {_isrc(x) for x in present.values()} - {""}
+    there = lambda best: best.id in present or (_isrc(best) and _isrc(best) in isrcs_there)  # noqa: E731
+    done = {"sync": mode, "to_dst": 0, "removed_dst": 0, "to_src": 0, "removed_src": 0, "not_back": [],
+            "review": sum(i["status"] == "review" for i in items), "missing": sum(i["status"] == "missing" for i in items)}
+
+    if mode == "oneway":
+        adds = [b.id for b in _unique(list(picks.values())) if not there(b)]
+        _add(dst, target, adds)
+        done["to_dst"] = len(adds)
+        if not library:
+            keep = {b.id for b in picks.values()} | {c.item.id for i in items if i["status"] != "matched"
+                                                       for c in i["candidates"]}
+            keep_isrcs = {_isrc(b) for b in picks.values()} - {""}
+            gone = [x.id for x in present.values() if x.id not in keep and _isrc(x) not in keep_isrcs]
+            if gone:
+                dst.remove_tracks(target, gone)
+            done["removed_dst"] = len(gone)
+    else:
+        done.update(_two_way(store, job, items, picks, present, there, target, library, src, dst))
+
+    store.update_job(job_id, state="applied", result=json.dumps(done), last_sync=time.time())
+    return done
+
+
+def _two_way(store, job, items, picks, present, there, target, library, src, dst) -> dict:
+    job_id = job["id"]
+    first = store.baseline(job_id) is None
+    seen_src, seen_dst, pairs = store.baseline(job_id) or (set(), set(), set())
+    src_now = {i["src"].id for i in items}
+    src_target = job["src_playlist"]
+
+    # source to destination: new on the source since last time
+    adds = _unique([picks[s] for s in src_now - seen_src if s in picks and not there(picks[s])])
+    _add(dst, target, [b.id for b in adds])
+    pairs |= {(s, b.id) for s, b in picks.items()}
+
+    # destination to source: new on the destination, matched back
+    paired = {d for _, d in pairs}
+    src_isrcs = {_isrc(i["src"]) for i in items} - {""}
+    back_ids, not_back = [], []
+    match_back = _matcher(store, dst, src)
+    for d in set(present) - seen_dst:
+        t = present[d]
+        if d in paired or (_isrc(t) and _isrc(t) in src_isrcs):
+            continue
+        m = match_back(t)
+        if m.status == "matched":
+            back_ids.append(m.best.id)
+            pairs.add((m.best.id, d))
+        else:
+            not_back.append(t.title)
+    back_ids = list(dict.fromkeys(back_ids))
+    _add(src, src_target, back_ids)
+
+    # removals, playlists only, from the second sync on
+    rm_dst, rm_src = [], []
+    if not library and not first:
+        src_removed, dst_removed = seen_src - src_now, seen_dst - set(present)
+        gone_there = {d for s, d in pairs if s in src_removed}  # their copies on the destination
+        removed_isrcs = {_isrc(present[d]) for d in gone_there if d in present} - {""}
+        rm_dst = [d for d in present if d in gone_there or (_isrc(present[d]) and _isrc(present[d]) in removed_isrcs)]
+        rm_src = list(dict.fromkeys(s for s, d in pairs if d in dst_removed and s in src_now))
+        if rm_dst:
+            dst.remove_tracks(target, rm_dst)
+        if rm_src:
+            src.remove_tracks(src_target, rm_src)
+        pairs = {(s, d) for s, d in pairs
+                 if s not in src_removed and d not in dst_removed and s not in rm_src and d not in rm_dst}
+
+    store.save_baseline(job_id, (src_now | set(back_ids)) - set(rm_src),
+                        (set(present) | {b.id for b in adds}) - set(rm_dst), pairs)
+    return {"to_dst": len(adds), "to_src": len(back_ids), "removed_dst": len(rm_dst), "removed_src": len(rm_src),
+            "not_back": not_back[:20]}
 
 
 def undo(store: Store, job_id: int, dst: Provider) -> None:

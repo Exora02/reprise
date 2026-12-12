@@ -270,6 +270,16 @@ class Tidal(BrowserLogin):
             return self._relate("userCollectionTracks/me/relationships/items", "tracks", track_ids)
         self._relate(f"playlists/{playlist_id}/relationships/items", "tracks", track_ids, {"onDuplicates": "SKIP"})
 
+    def remove_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
+        """Remove every occurrence: TIDAL removes playlist entries by their own item id."""
+        wanted = set(track_ids)
+        entries = [{"id": d["id"], "type": "tracks", "meta": {"itemId": (d.get("meta") or {}).get("itemId")}}
+                   for d in self._all(f"playlists/{playlist_id}/relationships/items")["data"]
+                   if d.get("type") == "tracks" and str(d["id"]) in wanted and (d.get("meta") or {}).get("itemId")]
+        for k in range(0, len(entries), _WRITE_BATCH):
+            self.api.request("DELETE", f"playlists/{playlist_id}/relationships/items", headers=_JSONAPI,
+                             json={"data": entries[k:k + _WRITE_BATCH]})
+
     def save_albums(self, ids: list[str]) -> None:
         self._relate("userCollectionAlbums/me/relationships/items", "albums", ids)
 

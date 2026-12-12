@@ -54,6 +54,23 @@ Errors: a failing item is recorded as "could not check" and the job goes on; 5 e
 or 429 from a service, stop the job (`Stopped`). A Retry-After over 60 seconds raises `TooLongToWait`, and the
 service is paused until then (`paused.<service>` setting).
 
+## Sync
+
+`transfer.sync` runs a plan, then writes. Per transfer: `sync_mode` (`oneway`, `twoway` or none), `sync_every`
+(`hourly`, `daily`, `weekly`), `next_sync`, `last_sync`. A scheduler thread in `web.App` starts due syncs every 30
+seconds; it sets the next run before starting one, and postpones syncs while a service is paused.
+
+- **One way**, playlists: add what the destination lacks, remove what the source does not have (by id and ISRC),
+  except tracks that are candidates of an uncertain item. Tracks added by hand on the destination are removed:
+  the interface says so.
+- **Two ways**, playlists: compare each side with the baseline saved after the last sync (`sync_seen`: ids per
+  side; `sync_pairs`: which source item is which destination item). New on the source goes to the destination; new
+  on the destination is matched back and added to the source; removed on one side is removed on the other. The
+  first run (no baseline) only adds. Switching to two ways clears the baseline.
+- **Libraries** (liked songs, albums, artists): additions only, in the chosen direction(s).
+
+Writing to the source needs a playlist the user can edit (theirs, or collaborative on Spotify).
+
 ## Matching
 
 Identity first, preference second (`matcher.py`):
@@ -86,8 +103,9 @@ A provider is a class in `providers/` registered in `providers/__init__.py`. It 
   `followed_artists`;
 - catalog: `by_isrc`, `search`, `by_upc`, `search_albums`, `search_artists`, `artist_albums`, optionally
   `artist_tracks`;
-- writes: `create_playlist`, `add_tracks` (`LIKED` saves), `save_albums`, `follow_artists`, `delete_playlist`,
-  optionally `set_cover` with `cover_max_bytes`;
+- writes: `create_playlist`, `add_tracks` (`LIKED` saves), `remove_tracks` (every occurrence in a playlist;
+  each service removes by its own entry ids), `save_albums`, `follow_artists`, `delete_playlist`, optionally
+  `set_cover` with `cover_max_bytes`;
 - `link(target)`: where to see the result.
 
 Errors must start with the HTTP status (`ApiError`), so refusals stop a job cleanly.
@@ -107,7 +125,8 @@ Errors must start with the HTTP status (`ApiError`), so refusals stop a job clea
 ## Data
 
 `store.py` creates tables with `CREATE TABLE IF NOT EXISTS` and adds later columns in `Store.__init__`. When adding
-a column, append it to that list so existing databases follow. Data folder: `REPRISE_HOME`, else
+a column, append it with its type to that list so existing databases follow (a time must be `REAL`: a `TEXT`
+column would compare as text). Data folder: `REPRISE_HOME`, else
 `~/.local/share/reprise` on Linux, `%LOCALAPPDATA%\Reprise` on Windows, `~/Library/Application Support/Reprise` on
 macOS (an existing `~/.local/share/reprise` is kept everywhere).
 
@@ -133,5 +152,7 @@ Run before calling a version stable. Use small test playlists and remove what wa
 3. Liked songs, saved albums, followed artists to each destination, from a source with only 1 or 2 of them.
 4. Find it yourself on a missing item; change a matched one.
 5. A large library: pages, filter, Add all.
-6. Leave Reprise running more than an hour, then sync (token renewal).
-7. The apps on Windows and macOS: first launch, logins kept after an update, Ctrl+C or closing the window stops it.
+6. Sync one way and two ways on small test playlists (add and remove on each side, then Sync now), and a
+   scheduled hourly sync left running.
+7. Leave Reprise running more than an hour, then sync (token renewal).
+8. The apps on Windows and macOS: first launch, logins kept after an update, Ctrl+C or closing the window stops it.
