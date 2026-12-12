@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros.html" import pager as paging %}
 {% set running = job.state in ["queued", "planning", "adding", "stopping"] %}
 {% set done = job.state in ["ready", "review", "applied", "failed", "interrupted", "stopped"] %}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
@@ -72,6 +73,17 @@
 </div>
 
 <h2>{% if status %}{{ word[status] | capitalize }} · <a href="/jobs/{{ job.id }}" class="dim" style="font-weight:400">show all</a>{% else %}Tracklist{% endif %}</h2>
+<form class="filter" method="get">
+  {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Filter by title or artist" aria-label="Filter by title or artist">
+  {% if q %}<a class="link" href="?{{ 'status=' ~ status if status }}">clear</a>{% endif %}
+</form>
+<style>
+  .filter { display: flex; gap: 12px; align-items: center; margin: 0 0 12px; }
+  .filter input { height: 36px; width: 100%; max-width: 360px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 2px; background: var(--raise); color: var(--text); font: inherit; }
+  .fix { font-size: 13px; }
+</style>
+{{ paging(pager) }}
 <div class="rows tl">
   {% for i in items %}
   <div>
@@ -87,8 +99,11 @@
       {% else %}
         <span class="grow s">{% if i.decided_by == "error" %}<span class="error">could not check: {{ i.note }}</span>{% elif i.decided_by == "user" %}no match, you chose{% elif i.candidates and i.src.kind == "artist" %}not on {{ providers[job.dst].label }} · {{ i.candidates[0].item.title }}: {{ i.candidates[0].reasons | first | default("") }}{% elif i.candidates %}not on {{ providers[job.dst].label }} · closest is {{ i.candidates[0].item.title }}, {{ (i.candidates[0].reasons | first | default("")).split(":")[0] }}{% else %}not on {{ providers[job.dst].label }}{% endif %}</span>
       {% endif %}
+      {% if not running %}<a class="link fix" href="/jobs/{{ job.id }}/find/{{ i.pos }}?next={{ here | urlencode }}"
+        aria-label="{{ 'Change the match for' if i.status == 'matched' else 'Find yourself' }} {{ i.src.title }}">{{ "change" if i.status == "matched" else "find" }}</a>{% endif %}
     </span>
   </div>
-  {% else %}<div class="dim">Nothing here.</div>{% endfor %}
+  {% else %}<div class="dim">{% if q %}No item matches "{{ q }}".{% else %}Nothing here.{% endif %}</div>{% endfor %}
 </div>
+{{ paging(pager) }}
 {% endblock %}

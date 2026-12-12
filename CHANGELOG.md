@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.5.0 (2026-12-12)
+
+### Added
+- Find it yourself: every item has a "find" (or "change") link to search the destination yourself. Results are scored and explained like automatic ones, and any of them can be picked. Also from the review page ("search yourself").
+- Large transfers: the tracklist shows 100 items per page, with a filter by title or artist (accents and case ignored). The review page shows 50 at a time.
+
 ## 0.4.1 (2026-12-12)
 
 ### Fixed

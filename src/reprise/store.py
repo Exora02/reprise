@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .models import Candidate, Item, Match, Prefs, item_from_dict
+from .normalize import fold
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -73,6 +74,12 @@ def _dump(item: Item | None) -> str | None:
 
 def _load(raw: str | None) -> Item | None:
     return item_from_dict(json.loads(raw)) if raw else None
+
+
+def _matches(raw_src: str, query: str) -> bool:
+    item = json.loads(raw_src)
+    text = fold(" ".join([item.get("title", ""), *item.get("artists", [])]))
+    return all(word in text for word in fold(query).split())
 
 
 def _key(src: Item) -> str:
@@ -162,6 +169,33 @@ class Store:
              "candidates": load_candidates(r["candidates"]), "decided_by": r["decided_by"], "note": r["note"]}
             for r in rows
         ]
+
+    def item(self, job_id: int, pos: int) -> dict | None:
+        rows = self._items_where("job_id = ? AND pos = ?", (job_id, pos))
+        return rows[0] if rows else None
+
+    def _items_where(self, where: str, args: tuple) -> list[dict]:
+        rows = self._exec(f"SELECT * FROM items WHERE {where} ORDER BY pos", args)
+        return [
+            {"pos": r["pos"], "src": _load(r["src"]), "status": r["status"], "best": _load(r["best"]),
+             "candidates": load_candidates(r["candidates"]), "decided_by": r["decided_by"], "note": r["note"]}
+            for r in rows
+        ]
+
+    def item_page(self, job_id: int, status: str | None = None, query: str = "", limit: int = 100,
+                  offset: int = 0) -> tuple[list[dict], int]:
+        """One page of items and how many match in total. Only the page is fully loaded, so a transfer of
+        10 000 songs stays fast. query: words found in the title or artists, accents and case ignored."""
+        where, args = "job_id = ?", [job_id]
+        if status:
+            where, args = where + " AND status = ?", args + [status]
+        positions = [r["pos"] for r in self._exec(f"SELECT pos, src FROM items WHERE {where} ORDER BY pos", tuple(args))
+                     if not query or _matches(r["src"], query)]
+        page = positions[offset:offset + limit]
+        if not page:
+            return [], len(positions)
+        marks = ",".join("?" * len(page))
+        return self._items_where(f"job_id = ? AND pos IN ({marks})", (job_id, *page)), len(positions)
 
     def counts(self, job_id: int) -> dict[str, int]:
         rows = self._exec("SELECT status, COUNT(*) n FROM items WHERE job_id = ? GROUP BY status", (job_id,))

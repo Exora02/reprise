@@ -283,3 +283,46 @@ def test_add_all_and_requests_today(tmp_path, monkeypatch):
 
     store.count_requests("dst", 41)
     assert "41 requests today" in c.get("/").text
+
+
+def test_large_transfers_are_paged_and_filterable(tmp_path):
+    from reprise.models import Match
+
+    store = Store(tmp_path / "t.db")
+    job = store.create_job("src", "big", "Big", "dst")
+    for pos in range(250):
+        title = "Rêve Lucide" if pos == 137 else f"Song {pos}"
+        store.put_item(job, pos, T("src", str(pos), title, "Silence" if pos == 137 else "A"),
+                       Match("missing" if pos % 2 else "matched", None, []), "auto")
+    items, total = store.item_page(job, limit=100, offset=100)
+    assert total == 250 and [i["pos"] for i in items][:2] == [100, 101] and len(items) == 100
+    assert store.item_page(job, "missing", limit=100)[1] == 125
+    found, total = store.item_page(job, query="reve SILENCE")  # accents and case ignored, words in any field
+    assert total == 1 and found[0]["src"].title == "Rêve Lucide"
+
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
+    page = c.get(f"/jobs/{job}?page=2").text
+    assert "101–200 of 250" in page and "page=3" in page
+    assert "Rêve Lucide" in c.get(f"/jobs/{job}?q=lucide").text
+
+
+def test_find_it_yourself_and_pick_any_result(tmp_path, monkeypatch):
+    from reprise.models import Match
+
+    monkeypatch.setattr(Dst, "catalog", [T("dst", "right", "Oiseau (Live)", "Django", "X"),
+                                         T("dst", "other", "Oiseau de minuit", "Django Santana")])
+    store = Store(tmp_path / "t.db")
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
+    c.post("/connect/dst", data={"token": "ok"})
+    job = store.create_job("src", "p", "P", "dst")
+    store.update_job(job, state="ready")
+    store.put_item(job, 0, T("src", "1", "Oiseau", "Django"), Match("missing", None, []), "auto")
+
+    page = c.get(f"/jobs/{job}/find/0?q=oiseau").text
+    assert "Oiseau de minuit" in page and "version differs: live" in page  # explained like any candidate
+    c.post(f"/jobs/{job}/find/0", data={"choice": "right", "next": f"/jobs/{job}?status=missing"})
+    it = store.item(job, 0)
+    assert it["status"] == "matched" and it["best"].id == "right" and it["decided_by"] == "user"
+    # the redirect never leaves the transfer
+    r = c.post(f"/jobs/{job}/find/0", data={"choice": "none", "next": "https://evil.example"}, follow_redirects=False)
+    assert r.headers["location"] == f"/jobs/{job}" and store.item(job, 0)["status"] == "missing"

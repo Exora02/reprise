@@ -10,9 +10,9 @@ from typing import Protocol
 import httpx
 
 from . import learn
-from .matcher import Catalog, find
+from .matcher import Catalog, compare, compare_album, compare_artist, find
 from .musicbrainz import MusicBrainz
-from .models import ALBUMS, ARTISTS, LIKED, Album, Artist, Item, Match, Playlist, Track, item_from_dict
+from .models import ALBUMS, ARTISTS, LIKED, Album, Artist, Candidate, Item, Match, Playlist, Track, item_from_dict
 from .normalize import fold
 from .store import Store
 
@@ -231,10 +231,29 @@ def recheck(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
     store.update_job(job_id, state=_finish_state(store, job_id))
 
 
+def search_yourself(store: Store, job_id: int, pos: int, query: str, dst: Provider) -> list[Candidate]:
+    """Your own search on the destination. Results are scored and explained like automatic candidates, but
+    any of them can be picked: you have the last word. They join the item's candidates so decide() works."""
+    it = store.item(job_id, pos)
+    src, prefs = it["src"], store.prefs()
+    if not query.strip():
+        return []
+    if isinstance(src, Album):
+        found = [compare_album(src, a, prefs) for a in dst.search_albums(query)]
+    elif isinstance(src, Artist):
+        found = [compare_artist(src, a, None, False) for a in dst.search_artists(query)]
+    else:
+        found = [compare(src, t) for t in dst.search(query)]
+    known = {c.item.id for c in it["candidates"]}
+    candidates = it["candidates"] + [c for c in found if c.item.id not in known]
+    store.put_item(job_id, pos, src, Match(it["status"], it["best"], candidates), it["decided_by"], it["note"])
+    return sorted(found, key=lambda c: c.score, reverse=True)
+
+
 def decide(store: Store, job_id: int, pos: int, choice: str) -> None:
     """User decision for one item: a candidate id, or "none" for no match."""
     job = store.job(job_id)
-    it = next(i for i in store.items(job_id) if i["pos"] == pos)
+    it = store.item(job_id, pos)
     if choice == "none":
         m = Match("missing", None, it["candidates"])
     else:

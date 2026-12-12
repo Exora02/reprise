@@ -81,7 +81,7 @@ Spelling noise is ignored: "- 2011 Remaster" against a separate version field, "
 
 **The best version** is chosen in this order: available in your country, your edition choice, your explicit choice, Dolby Atmos (if you want it), bit depth and sample rate (24/192 over 24/96 over 16/44.1), original album over compilation, your remaster choice.
 
-Your answers are stored and reused, so Reprise never asks the same question twice.
+Your answers are stored and reused, so Reprise never asks the same question twice. You keep the last word: any item can be searched yourself on the destination ("find" or "change" in the tracklist), and any result picked, even one Reprise would refuse.
 
 ### Getting smarter
 

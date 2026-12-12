@@ -1,0 +1,11 @@
+{% macro pager(p) %}
+{% set last = ((p.total + p.per - 1) // p.per) or 1 %}
+{% if last > 1 %}
+{% set sep = "&" if "?" in p.base else "?" %}
+<nav class="pager mono num" aria-label="Pages">
+  {% if p.page > 1 %}<a href="{{ p.base }}{{ sep }}page={{ p.page - 1 }}">‹ previous</a>{% else %}<span class="dim">‹ previous</span>{% endif %}
+  <span>{{ (p.page - 1) * p.per + 1 }}–{{ [p.page * p.per, p.total] | min }} of {{ p.total }}</span>
+  {% if p.page < last %}<a href="{{ p.base }}{{ sep }}page={{ p.page + 1 }}">next ›</a>{% else %}<span class="dim">next ›</span>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

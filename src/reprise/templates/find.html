@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% macro dur(t) %}{% if t.duration %}{{ (t.duration // 60) | int }}:{{ "%02d" | format((t.duration % 60) | int) }}{% endif %}{% endmacro %}
+{% macro meta(x) %}{{ [x.artists | join(", "), x.album or "", x.year or "", (x.tracks ~ " tracks") if x.tracks else ""] | select | join(" · ") }}{% endmacro %}
+{% macro tech(x) %}{{ [dur(x), x.quality_label, "explicit" if x.explicit else "", x.isrc or x.upc or ""] | select | join(" · ") }}{% endmacro %}
+{% block title %}Find · {{ item.src.title }} · reprise{% endblock %}
+{% block body %}
+{% set src = item.src %}
+<p class="eyebrow">{{ job.name }} · {{ src.kind }} {{ item.pos + 1 }}</p>
+<h1>{{ src.title or "(no title)" }}</h1>
+<p class="lede">{{ meta(src) }}{% if tech(src) | trim %} · <span class="mono">{{ tech(src) }}</span>{% endif %}
+  {% if src.url %} · <a href="{{ src.url }}" target="_blank" rel="noopener">open</a>{% endif %}</p>
+<p class="note">Now: {% if item.best and item.status == "matched" %}matched to {{ item.best.title }} ({{ meta(item.best) }}){% elif item.status == "review" %}to check{% else %}missing{% endif %}.</p>
+
+<form method="get" class="search">
+  <input type="hidden" name="next" value="{{ next }}">
+  <input type="search" name="q" value="{{ q }}" aria-label="Search {{ providers[job.dst].label }}" autofocus>
+  <button class="btn">Search {{ providers[job.dst].label }}</button>
+</form>
+<style>
+  .search { display: flex; gap: 12px; margin: 28px 0 8px; }
+  .search input { flex: 1; height: 40px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 2px; background: var(--raise); color: var(--text); font: inherit; }
+  .opt { display: flex; gap: 14px; align-items: flex-start; padding: 14px 12px; border-bottom: 1px solid var(--rule); cursor: pointer; }
+  .opt input { margin-top: 3px; }
+  .opt:has(input:checked) { background: var(--raise); box-shadow: inset 2px 0 0 var(--accent); }
+  .why { color: var(--accent-ink); }
+</style>
+<p class="note">Any result can be picked, even one Reprise would refuse: you have the last word. Your choice is remembered.</p>
+{% if error %}<p class="error" style="margin-top:12px">{{ error }}</p>{% endif %}
+
+{% set shown = results if results is not none else item.candidates %}
+<form method="post" style="margin-top:24px">
+  <input type="hidden" name="next" value="{{ next }}">
+  <h2>{% if results is not none %}Results{% else %}Candidates found earlier{% endif %}</h2>
+  <div style="border-top:1px solid var(--rule)">
+    {% for c in shown %}
+    <label class="opt">
+      <input type="radio" name="choice" value="{{ c.item.id }}" {% if item.best and item.best.id == c.item.id %}checked{% endif %}>
+      <span class="grow">
+        <span class="t">{{ c.item.title }}{% if c.item.version %} ({{ c.item.version }}){% endif %}</span>
+        <span class="s">{{ meta(c.item) }}</span>
+        <span class="s mono">{{ tech(c.item) }}{% if tech(c.item) | trim %} · {% endif %}<a href="{{ c.item.url }}" target="_blank" rel="noopener">open</a></span>
+        {% if c.reasons %}<span class="s why">{{ c.reasons | join("; ") }}</span>{% endif %}
+      </span>
+      <span class="mono num dim">{{ "%.2f" | format(c.score) }}</span>
+    </label>
+    {% else %}<p class="dim" style="padding:14px 0">{% if results is not none %}Nothing found. Try other words: the title alone, or another spelling.{% else %}No candidates yet: search above.{% endif %}</p>{% endfor %}
+    <label class="opt"><input type="radio" name="choice" value="none" {% if item.status == "missing" and item.decided_by == "user" %}checked{% endif %}>
+      <span class="grow"><span class="t">No match</span><span class="s">Leave it out and list it as missing</span></span></label>
+  </div>
+  <div class="bar"><div class="wrap"><a class="btn" href="{{ next }}">Cancel</a><button class="btn go">Save</button></div></div>
+</form>
+{% endblock %}

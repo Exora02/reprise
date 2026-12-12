@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros.html" import pager as paging %}
 {% macro dur(t) %}{% if t.duration %}{{ (t.duration // 60) | int }}:{{ "%02d" | format((t.duration % 60) | int) }}{% endif %}{% endmacro %}
 {% macro meta(x) %}{{ [x.artists | join(", "), x.album or "", x.year or "",
   (x.tracks ~ " tracks") if x.tracks else ""] | select | join(" · ") }}{% endmacro %}
@@ -23,7 +24,7 @@
   <p class="lede">Nothing left to check.</p>
   <p style="margin-top:24px"><a class="btn go" href="/jobs/{{ job.id }}">Back to the transfer</a></p>
 {% else %}
-<p class="lede">Reprise was not sure about {{ items | length }} item{{ "s" if items | length > 1 }}. Pick the right one or "no match". Your answers are kept for every future transfer.</p>
+<p class="lede">Reprise was not sure about {{ pager.total }} item{{ "s" if pager.total > 1 }}. Pick the right one or "no match". Your answers are kept for every future transfer.</p>
 <style>
   .item { margin-top: 40px; }
   .item > header { border: 0; padding-bottom: 12px; }
@@ -34,6 +35,7 @@
   details.rej > summary { color: var(--dim); padding: 12px; font-size: 13.5px; }
   details.rej > summary:hover { color: var(--text); }
 </style>
+{{ paging(pager) }}
 <form method="post">
   {% for i in items %}
   <section class="item">
@@ -42,7 +44,8 @@
       <span class="t" style="font-size:18px;margin-top:4px">{{ i.src.title }}</span>
       <span class="s">{{ meta(i.src) }}</span>
       {% if i.src.albums %}<span class="s">Albums: {{ i.src.albums | join(", ") }}</span>{% endif %}
-      <span class="s mono">{{ tech(i.src) }}{% if i.src.url %}{% if tech(i.src) | trim %} · {% endif %}<a href="{{ i.src.url }}" target="_blank" rel="noopener">open</a>{% endif %}</span>
+      <span class="s mono">{{ tech(i.src) }}{% if i.src.url %}{% if tech(i.src) | trim %} · {% endif %}<a href="{{ i.src.url }}" target="_blank" rel="noopener">open</a>{% endif %}
+        · <a href="/jobs/{{ job.id }}/find/{{ i.pos }}?next={{ here | urlencode }}">search yourself</a></span>
     </header>
     <div style="border-top:1px solid var(--rule)">
       {% for c in i.candidates if c.score > 0 %}{{ choice(i, c) }}{% endfor %}
@@ -54,7 +57,8 @@
     </div>
   </section>
   {% endfor %}
-  <div class="bar"><div class="wrap"><button class="btn go">Save answers</button></div></div>
+  {{ paging(pager) }}
+  <div class="bar"><div class="wrap"><button class="btn go">Save answers{% if pager.total > pager.per %} on this page{% endif %}</button></div></div>
 </form>
 {% endif %}
 {% endblock %}

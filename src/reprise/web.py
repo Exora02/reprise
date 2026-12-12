@@ -10,6 +10,7 @@ import traceback
 from datetime import datetime
 from dataclasses import asdict, fields
 from pathlib import Path
+from urllib.parse import urlencode
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -233,18 +234,72 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             app.submit(last, lambda j=last: transfer.plan(st, j, app.client(src), app.client(dst)), (src, dst))
         return back(f"/jobs/{last}" if len(names) == 1 else "/")
 
+    def without_page(request: Request) -> str:
+        """The current address without its page number, for the pager links."""
+        params = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "page"])
+        return request.url.path + ("?" + params if params else "")
+
+    def paging(request: Request, per_page: int) -> tuple[int, int]:
+        try:
+            number = max(1, int(request.query_params.get("page", 1)))
+        except ValueError:
+            number = 1
+        return number, (number - 1) * per_page
+
     def job(request: Request):
         job_id = request.path_params["id"]
         j = st.job(job_id)
         if not j:
             return page(request, "error.html", message="No such transfer.")
-        status = request.query_params.get("status")
-        return page(request, "job.html", job=j, counts=st.counts(job_id), items=st.items(job_id, status),
-                    status=status)
+        status = request.query_params.get("status") or None
+        query = request.query_params.get("q", "").strip()
+        number, offset = paging(request, 100)
+        items, total = st.item_page(job_id, status, query, 100, offset)
+        return page(request, "job.html", job=j, counts=st.counts(job_id), items=items, status=status, q=query,
+                    pager={"page": number, "per": 100, "total": total, "base": without_page(request)},
+                    here=str(request.url.path) + ("?" + request.url.query if request.url.query else ""))
 
     def review(request: Request):
         job_id = request.path_params["id"]
-        return page(request, "review.html", job=st.job(job_id), items=st.items(job_id, "review"))
+        number, offset = paging(request, 50)
+        items, total = st.item_page(job_id, "review", "", 50, offset)
+        return page(request, "review.html", job=st.job(job_id), items=items,
+                    pager={"page": number, "per": 50, "total": total, "base": without_page(request)},
+                    here=str(request.url.path) + ("?" + request.url.query if request.url.query else ""))
+
+    def safe_next(url: str | None, job_id: int) -> str:
+        return url if url and url.startswith(f"/jobs/{job_id}") else f"/jobs/{job_id}"
+
+    async def find(request: Request):
+        """Search the destination yourself for one item, and pick any result."""
+        job_id, pos = request.path_params["id"], request.path_params["pos"]
+        j, it = st.job(job_id), st.item(job_id, request.path_params["pos"])
+        if not j or not it:
+            return page(request, "error.html", message="No such item.")
+        nxt = safe_next(request.query_params.get("next"), job_id)
+        if request.method == "POST":
+            form = await request.form()
+            if form.get("choice"):
+                transfer.decide(st, job_id, pos, form["choice"])
+                learn.retrain(st)
+            return back(safe_next(form.get("next"), job_id))
+        src = it["src"]
+        query = request.query_params.get("q")
+        error, results = None, None
+        if query is not None:
+            until = app.paused(j["dst"])
+            if until:
+                error = f"{app.providers[j['dst']].label} asked Reprise to wait until {datetime.fromtimestamp(until):%a %H:%M}."
+            else:
+                try:
+                    results = await run_in_threadpool(transfer.search_yourself, st, job_id, pos, query,
+                                                      app.client(j["dst"]))
+                    app.count_requests()
+                except Exception as e:
+                    error = f"{type(e).__name__}: {e}"
+        default = " ".join(x for x in [src.title, src.artists[0] if src.artists else ""] if x)
+        return page(request, "find.html", job=j, item=it, q=query if query is not None else default,
+                    results=results, error=error, next=nxt)
 
     async def save_review(request: Request):
         job_id = request.path_params["id"]
@@ -253,7 +308,8 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             if key.startswith("pos_") and choice:
                 transfer.decide(st, job_id, int(key[4:]), choice)
         learn.retrain(st)
-        return back(f"/jobs/{job_id}")
+        left = st.counts(job_id).get("review", 0)
+        return back(f"/jobs/{job_id}/review" if left else f"/jobs/{job_id}")
 
     def apply_all(request: Request):
         """Add every transfer that is matched and not added yet (items still to check are left out)."""
@@ -320,6 +376,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/jobs/apply-all", apply_all, methods=["POST"]),
         Route("/jobs/{id:int}", job),
         Route("/jobs/{id:int}/review", review),
+        Route("/jobs/{id:int}/find/{pos:int}", find, methods=["GET", "POST"]),
         Route("/jobs/{id:int}/review", save_review, methods=["POST"]),
         Route("/jobs/{id:int}/report.csv", report),
         Route("/jobs/{id:int}/{action:str}", action, methods=["POST"]),
