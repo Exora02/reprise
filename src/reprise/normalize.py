@@ -47,7 +47,7 @@ _TAG_RULES: list[tuple[str, re.Pattern]] = [
         ("mono", r"\bmono\b"),
         ("deluxe", r"\b(deluxe|expanded|anniversary|special|collectors?|bonus tracks?|complete) (edition|version)\b"
                    r"|\bdeluxe\b|\bexpanded\b|\b\d+(th|st|nd|rd) anniversary\b"),
-        ("ignore", r"\boriginal (mix|version)\b|\balbum version\b|\bexplicit\b|\bclean\b"
+        ("ignore", r"\boriginal (mix|version)\b|^original$|\balbum version\b|\bexplicit\b|\bclean\b"
                    r"|\bbonus( track)?\b|\bfrom\b|\bsoundtrack\b|\bstereo\b|\bversion\b"),
     ]
 ]
@@ -134,6 +134,10 @@ def parse_title(title: str, version: str = "") -> ParsedTitle:
         feats.extend(split_artists(m.group(1)))
         core = core[: m.start()]
     if version:
-        for seg in _BRACKETS.findall(version) or [version]:
-            take(seg)
+        # A separate version field ("Episode 01", "Original Tat&Zat Mix") is what other services put after
+        # " - " in the title. Unknown text must count the same way on both sides: it joins the core title.
+        rest = _BRACKETS.sub(" ", version).strip()
+        for seg in _BRACKETS.findall(version) + ([rest] if rest else []):
+            if not take(seg):
+                core = f"{core} {seg}"
     return ParsedTitle(fold(core), frozenset(tags), remixer, tuple(feats))

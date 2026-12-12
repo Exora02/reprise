@@ -164,7 +164,14 @@ class Spotify(BrowserLogin):
         return _some(map(parse_artist, self._search(query, "artist")))
 
     def artist_albums(self, artist_id: str) -> list[str]:
-        return [a["name"] for a in self.c.artists.get_artist_albums(artist_id, limit=50).get("items", [])]
+        # Development Mode apps get "400 Invalid limit" above 10 since February 2026: two pages of 10.
+        names = []
+        for offset in (0, 10):
+            page = self.c.artists.get_artist_albums(artist_id, limit=10, offset=offset)
+            names += [a["name"] for a in page.get("items", [])]
+            if not page.get("next"):
+                break
+        return names
 
     # Writes
 

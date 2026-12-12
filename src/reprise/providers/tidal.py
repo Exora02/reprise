@@ -240,6 +240,8 @@ class Tidal(BrowserLogin):
         """TIDAL search: GET /searchResults?filter[query]=... returns result resources whose relationships
         list the matching ids. (Minim still uses the query as a path id, which TIDAL rejects with
         INVALID_RESOURCE_ID.) Returns (ids in relevance order, the raw document for included resources)."""
+        if not query.strip():
+            return [], {}  # TIDAL answers "At least one filter is required" to an empty search
         params = {"filter[query]": query.strip(), "include": kind}
         self.c._resolve_country_code(None, params)
         doc = self.c._request("GET", "searchResults", params=params).json()

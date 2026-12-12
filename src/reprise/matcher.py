@@ -100,6 +100,10 @@ def compare(src: Track, cand: Track, isrcs: set[str] | None = None) -> Candidate
     soft = _tag_check(ps, pc, vetoes)
     if soft:
         notes.append("cut differs: " + ", ".join(sorted(soft)))
+    # A version tag present on one side only, with nothing on the other: often a service dropping it.
+    tag_gap = (ps.tags ^ pc.tags) & STRICT_TAGS
+    src_only_tag = bool(tag_gap) and not (pc.tags & STRICT_TAGS)
+    one_sided_tag = bool(tag_gap) and (src_only_tag or not (ps.tags & STRICT_TAGS))
     if same_isrc and src.isrc and cand.isrc.upper() != src.isrc.upper():
         notes.append("same recording on MusicBrainz")
 
@@ -108,7 +112,9 @@ def compare(src: Track, cand: Track, isrcs: set[str] | None = None) -> Candidate
         vetoes.append(f"duration differs by {delta:.0f}s")
 
     norm = latin if artist_translit else fold
-    all_artists = {norm(a) for a in src.artists} <= {norm(n) for n in _names(cand)}
+    src_names, cand_names = {norm(n) for n in _names(src)}, {norm(n) for n in _names(cand)}
+    # Every artist on one side appears on the other: services often leave out featured artists.
+    all_artists = bool(src_names) and (src_names <= cand_names or cand_names <= src_names)
     features = {
         "title_exact": title == "exact", "title_close": title == "close", "title_translit": title == "translit",
         "artists_all": all_artists, "artist_translit": artist_translit,
@@ -119,8 +125,19 @@ def compare(src: Track, cand: Track, isrcs: set[str] | None = None) -> Candidate
     }
 
     if vetoes:
-        # Same ISRC with contradicting metadata (other script, label error): ask, never drop.
-        score = 0.7 if same_isrc and (delta is None or delta <= 3) else 0.0
+        same_length = delta is not None and delta <= 2
+        only_artist = vetoes == ["artist differs"]
+        only_tag = bool(tag_gap) and len(vetoes) == 1 and vetoes[0].startswith("version differs")
+        if same_isrc and same_length and title is not None and (only_artist or (only_tag and one_sided_tag)):
+            # Same recording code, same title, same length: the difference is in the labels, not the music
+            # (an artist renamed, a remix tag one service left out).
+            return Candidate(cand, 0.96, ["same ISRC and length; " + vetoes[0]] + notes, features)
+        if same_isrc and (delta is None or delta <= 3):
+            score = 0.7  # same ISRC with contradicting details (other script, label error): ask, never drop
+        elif title == "exact" and same_length and (only_artist or (only_tag and src_only_tag)):
+            score = 0.65  # same title and length: maybe an artist name variant, or a tag in the name. Ask.
+        else:
+            score = 0.0
         return Candidate(cand, score, vetoes + notes, features)
 
     if same_isrc:
@@ -239,6 +256,14 @@ def compare_artist(src: Artist, cand: Artist, overlap: float | None, known: bool
     return _done(cand, 0.6, ["same name, no albums in common"])
 
 
+def _discography(catalog: Catalog, artist_id: str) -> list[str]:
+    """Album titles, used only as evidence: if a service refuses, the artist is asked about instead."""
+    try:
+        return catalog.artist_albums(artist_id)
+    except Exception:
+        return []
+
+
 def _album_titles(titles: list[str]) -> set[str]:
     return {parse_title(t).core for t in titles}
 
@@ -265,7 +290,7 @@ def _queries(src: Item) -> list[str]:
     queries = [f"{core} {primary}".strip(), f"{src.title} {primary}".strip()]
     if not is_latin(f"{core} {primary}"):
         queries.append(f"{latin(core)} {latin(primary)}".strip())  # the destination may use a Latin spelling
-    return list(dict.fromkeys(queries))
+    return [q for q in dict.fromkeys(queries) if q] if core else []  # an untitled item is not searched
 
 
 def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = None,
@@ -307,14 +332,14 @@ def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = No
         found = dst.search_artists(src.title)
         named = {a.id for a in found if _artist_name(a.title) == _artist_name(src.title)}
         # Discographies cost requests: fetched only for same-name candidates not already known.
-        src_albums = src_catalog.artist_albums(src.id) if src_catalog and named - {known_artist} else []
+        src_albums = _discography(src_catalog, src.id) if src_catalog and named - {known_artist} else []
         src_titles = _album_titles(src_albums)
         if src_albums:
             src = replace(src, albums=tuple(src_albums[:4]))
         for a in found:
             overlap = None
             if a.id in named and a.id != known_artist:
-                albums = dst.artist_albums(a.id)
+                albums = _discography(dst, a.id)
                 a = replace(a, albums=tuple(albums[:4]))
                 if src_titles:
                     overlap = len(src_titles & _album_titles(albums)) / len(src_titles)

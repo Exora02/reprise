@@ -76,7 +76,7 @@
   {% for i in items %}
   <div>
     <span class="n mono num">{{ "%02d" | format(i.pos + 1) }}</span>
-    <span><span class="t">{{ i.src.title }}</span><span class="s">{{ i.src.artists | join(", ") or i.src.kind }}</span></span>
+    <span><span class="t">{{ i.src.title or "(no title on " ~ providers[job.src].label ~ ")" }}</span><span class="s">{{ i.src.artists | join(", ") or i.src.kind }}</span></span>
     <span class="m">
       <span class="mono g st {{ i.status }}" title="{{ word[i.status] }}{% if i.decided_by == 'user' %}, decided by you{% endif %}">{{ glyph[i.status] }}</span>
       {% if i.best %}

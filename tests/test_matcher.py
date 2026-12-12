@@ -33,7 +33,9 @@ def test_extra_title_words_and_other_artist_are_missing():
     m = find(src, FakeCatalog([T("Oiseau de minuit", "Django Santana")]), Prefs())
     assert m.status == "missing"
     assert score(src, T("Oiseau de minuit", "Django")) == 0
-    assert score(src, T("Oiseau", "Django Santana")) == 0
+    # Same title by another artist: never added. Asked only when the length also matches to the second.
+    assert score(src, T("Oiseau", "Django Santana", duration=230)) == 0
+    assert 0.6 <= score(src, T("Oiseau", "Django Santana")) < 0.95
 
 
 def test_strict_version_tags_veto():
@@ -58,7 +60,8 @@ def test_duration_far_off_vetoes():
 
 
 def test_artist_substring_is_not_enough():
-    assert score(T("Song", "Fire"), T("Song", "Earth, Wind & Fire")) == 0
+    assert score(T("Song", "Fire"), T("Song", "Earth, Wind & Fire")) < 0.95
+    assert score(T("Song", "Fire"), T("Song", "Earth, Wind & Fire", duration=190)) == 0
 
 
 # Identity: must match
@@ -197,3 +200,46 @@ def test_artist_without_evidence_is_asked_and_known_mapping_wins():
     dst = ArtistCatalog([R("The Band", "1")], {"1": ["Z"]})
     assert find(R("Band", "src"), dst, Prefs(), src_catalog=src_cat).status == "review"
     assert find(R("Band", "src"), dst, Prefs(), src_catalog=src_cat, known_artist="1").status == "matched"
+
+
+# Cases from the first live transfers (Spotify to TIDAL)
+
+
+def test_version_field_counts_like_a_title_suffix():
+    # TIDAL keeps "Episode 01" in a version field; Spotify writes "So What? - Episode 01".
+    for title, version in [("So What? - Episode 01", "Episode 01"), ("Way Back Home - Original", "Original"),
+                           ("Fother Mucker - Original Tat&Zat Mix", "Original Tat&Zat Mix"),
+                           ("剪刀刺客 - 动画《刺客伍六七》主题曲", "动画《刺客伍六七》主题曲")]:
+        src = T(title, "A", isrc="X1")
+        assert score(src, T(title.split(" - ")[0], "A", isrc="X1", version=version)) >= 0.95, title
+    assert score(T("Song (Pt. 2)", "A"), T("Song", "A", version="Pt. 1")) == 0
+
+
+def test_same_isrc_and_length_accepts_label_differences():
+    assert score(T("Rêve Lucide", "Silence", isrc="Q1"), T("Rêve Lucide", "LÜNE", isrc="Q1")) >= 0.95
+    assert score(T("Endless Fantasy - WinWel Remix", "Flux Pavilion", isrc="G1"),
+                 T("Endless Fantasy", "Flux Pavilion", isrc="G1")) >= 0.95
+    # but not two different versions that both say so, nor a different length
+    assert score(T("Song - Live", "A", isrc="I"), T("Song (Acoustic)", "A", isrc="I")) < 0.95
+    assert score(T("Song", "B", isrc="I", duration=200), T("Song", "C", isrc="I", duration=206)) < 0.95
+
+
+def test_featured_artist_left_out_still_matches():
+    src = T("Nappeux", "Roméo Elvis", "Le Motel", "Grems", album="Morale 2", duration=242)
+    assert score(src, T("Nappeux", "Roméo Elvis", "Le Motel", album="Morale 2", duration=245)) >= 0.95
+
+
+def test_tag_only_in_the_source_title_is_asked_but_karaoke_on_the_other_side_is_refused():
+    assert 0.6 <= score(T("Immaculate (Juice WRLD Tribute)", "Dibyo"), T("immaculate", "Dibyo")) < 0.95
+    assert score(T("Song", "A"), T("Song (Karaoke Version)", "A")) == 0
+
+
+def test_untitled_source_track_is_not_searched():
+    searched = []
+
+    class Spy(FakeCatalog):
+        def search(self, q):
+            searched.append(q)
+            return []
+
+    assert find(T("", "", duration=None), Spy([]), Prefs()).status == "missing" and searched == []

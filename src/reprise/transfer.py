@@ -161,7 +161,9 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
     for pos, item in enumerate(items):
         _check(store, job_id)
         mem = store.remembered(item, dst.name)
-        if mem:
+        # Reuse what is settled (a match, or your answer). Uncertain and missing items are matched again:
+        # the catalog or Reprise's matching may have improved since.
+        if mem and (mem[1] == "user" or mem[0].status == "matched"):
             m, by = mem
         else:
             m, error = _attempt(match, item, dst, errors)
