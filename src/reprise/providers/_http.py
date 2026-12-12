@@ -36,10 +36,12 @@ class Pacer:
         self.ceiling = self.rate = per_second
         self.floor = floor
         self.next_slot = 0.0
+        self.count = 0  # requests sent, retries included (shown per day on the home page)
         self.lock = threading.Lock()
 
     def wait(self) -> None:
         with self.lock:
+            self.count += 1
             now = time.monotonic()
             slot = max(now, self.next_slot)
             self.next_slot = slot + 1 / self.rate

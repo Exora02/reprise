@@ -12,7 +12,7 @@ import httpx
 from . import learn
 from .matcher import Catalog, find
 from .musicbrainz import MusicBrainz
-from .models import ALBUMS, ARTISTS, LIKED, Album, Artist, Item, Match, Playlist, Track
+from .models import ALBUMS, ARTISTS, LIKED, Album, Artist, Item, Match, Playlist, Track, item_from_dict
 from .normalize import fold
 from .store import Store
 
@@ -61,9 +61,37 @@ def _learn(store: Store, src: Item, m: Match) -> None:
             store.learn_artist(src.service, aid, m.best.service, best_ids[fold(name)])
 
 
+class Remembering:
+    """A provider whose slow, stable answers (an artist's tracks and albums) are kept a week in the
+    database: re-running a transfer does not spend request quota asking them again."""
+
+    CACHED = ("artist_tracks", "artist_albums")
+    MAX_AGE = 7 * 24 * 3600
+
+    def __init__(self, provider, store: Store):
+        self._p, self._store = provider, store
+
+    def __getattr__(self, name):
+        attr = getattr(self._p, name)
+        if name not in self.CACHED:
+            return attr
+
+        def cached(*args):
+            key = f"{self._p.name}:{name}:" + "\x1f".join(map(str, args))
+            hit = self._store.cached(key, self.MAX_AGE)
+            if hit is None:
+                value = attr(*args)
+                self._store.cache(key, [v.to_dict() if hasattr(v, "to_dict") else v for v in value])
+                return value
+            return [item_from_dict(v) if isinstance(v, dict) else v for v in hit]
+
+        return cached
+
+
 def _matcher(store: Store, src: Provider, dst: Provider):
     """One matching function per job: settings, MusicBrainz and the learned model are loaded once."""
     prefs = store.prefs()
+    src, dst = Remembering(src, store), Remembering(dst, store)
     bridge = MusicBrainz(store) if prefs.musicbrainz else None
     model = learn.load(store)
 

@@ -22,7 +22,11 @@
 </script>
 
 {% if jobs %}
-<h2>History</h2>
+<h2 style="display:flex;justify-content:space-between;align-items:center">History
+  {% if addable %}<form class="inline" method="post" action="/jobs/apply-all"
+    onsubmit="return confirm('Add {{ addable | length }} transfer{{ "s" if addable | length > 1 }} to their destination? Items still to check are left out.')">
+    <button class="link" style="font-weight:400">Add all ready ({{ addable | length }})</button></form>{% endif %}
+</h2>
 <div class="rows">
   {% set label = {"queued": "waiting", "planning": "matching", "adding": "adding", "stopping": "stopping", "review": "to check",
                   "applied": "added", "failed": "failed", "undone": "playlist deleted", "interrupted": "interrupted", "stopped": "stopped"} %}
@@ -51,7 +55,7 @@
   {% if connected[name] %}
   <div>
     <span class="grow"><span class="t">{{ p.label }}</span></span>
-    <span class="mono {% if paused[name] %}error{% else %}dim{% endif %}">{% if paused[name] %}paused until {{ paused[name] }}{% else %}connected{% endif %}</span>
+    <span class="mono {% if paused[name] %}error{% else %}dim{% endif %}">{% if paused[name] %}paused until {{ paused[name] }}{% else %}connected{% endif %}{% if today[name] %} · {{ today[name] }} requests today{% endif %}</span>
     <form class="inline" method="post" action="/disconnect/{{ name }}"><button class="link">Disconnect</button></form>
   </div>
   {% else %}

@@ -97,7 +97,7 @@ class Spotify(BrowserLogin):
             scopes=self.oauth["scopes"],
             **{k: v for k, v in tokens.items() if v},
         )
-        pace(self.c, self.rate)
+        self.pacer = pace(self.c, self.rate)
 
     def tokens(self) -> dict:
         return oauth_tokens(self.c)

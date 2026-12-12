@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -39,6 +40,8 @@ CREATE TABLE IF NOT EXISTS artist_map (
   PRIMARY KEY (src_service, src_id, dst_service, dst_id)
 );
 CREATE TABLE IF NOT EXISTS musicbrainz (isrc TEXT PRIMARY KEY, isrcs TEXT NOT NULL, fetched_at TEXT NOT NULL);
+-- Slow, stable answers kept for a while to spare request quotas (an artist's tracks and albums).
+CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT NOT NULL, fetched_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -209,3 +212,19 @@ class Store:
 
     def mb_remember(self, isrc: str, isrcs: set[str]) -> None:
         self._exec("INSERT OR REPLACE INTO musicbrainz VALUES (?, ?, ?)", (isrc, json.dumps(sorted(isrcs)), _now()))
+
+    # answer cache and request counts
+
+    def cached(self, key: str, max_age: float):
+        r = self._one("SELECT value, fetched_at FROM cache WHERE key = ?", (key,))
+        return json.loads(r["value"]) if r and time.time() - r["fetched_at"] < max_age else None
+
+    def cache(self, key: str, value) -> None:
+        self._exec("INSERT OR REPLACE INTO cache VALUES (?, ?, ?)", (key, json.dumps(value), time.time()))
+
+    def count_requests(self, service: str, n: int) -> None:
+        key = f"requests.{service}.{datetime.now().date().isoformat()}"
+        self.set_setting(key, self.get_setting(key, 0) + n)
+
+    def requests_today(self, service: str) -> int:
+        return self.get_setting(f"requests.{service}.{datetime.now().date().isoformat()}", 0)

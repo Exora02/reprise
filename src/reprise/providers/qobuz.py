@@ -136,7 +136,7 @@ class Qobuz:
         # With the app id known, Minim does not fetch the web player bundle again.
         self.c = qobuz.PrivateQobuzAPIClient(auth_flow="password", credential_handler="kwargs", app_id=app_id or None,
                                              store_tokens=False, user_auth_token=token)
-        pace(self.c, self.rate)
+        self.pacer = pace(self.c, self.rate)
 
     def tokens(self) -> dict:
         return {"user_auth_token": self.c._client.headers.get("x-user-auth-token")}

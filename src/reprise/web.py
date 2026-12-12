@@ -59,7 +59,8 @@ class App:
         self.providers = providers if providers is not None else PROVIDERS
         self.clients: dict = {}
         self.errors: dict[str, str] = {}
-        self.pending: dict[str, tuple] = {}  # OAuth state -> (service, form fields, code verifier, redirect URI)
+        self.pending: dict[str, tuple] = {}
+        self.counted: dict[str, int] = {}  # requests already added to today's count, per service  # OAuth state -> (service, form fields, code verifier, redirect URI)
         self.jobs: queue.Queue = queue.Queue()
         store.interrupt_running()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -82,6 +83,14 @@ class App:
             finally:
                 for name in list(self.clients):  # tokens may have been refreshed during the job
                     self.save_tokens(name)
+                self.count_requests()
+
+    def count_requests(self) -> None:
+        for name, client in list(self.clients.items()):
+            pacer = getattr(client, "pacer", None)
+            if pacer is not None and pacer.count > self.counted.get(name, 0):
+                self.store.count_requests(name, pacer.count - self.counted.get(name, 0))
+                self.counted[name] = pacer.count
 
     def remember_pause(self, e: BaseException) -> None:
         """A service asked to wait (quota): note until when, so nothing is sent to it before then."""
@@ -150,7 +159,11 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             return await callback(request, "qobuz")
         jobs = [(j, st.counts(j["id"])) for j in st.jobs()]
         paused = {n: datetime.fromtimestamp(u).strftime("%a %H:%M") for n in app.providers if (u := app.paused(n))}
+        app.count_requests()
+        today = {n: st.requests_today(n) for n in app.providers}
+        addable = [j["id"] for j, c in jobs if j["state"] in ("ready", "review") and c.get("matched")]
         return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs, paused=paused,
+                    today=today, addable=addable,
                     vault=app.vault.where, redirect=f"http://127.0.0.1:{request.url.port or 8765}/callback")
 
     async def finish_connect(name: str, kwargs: dict, tokens: dict | None = None) -> None:
@@ -242,6 +255,13 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         learn.retrain(st)
         return back(f"/jobs/{job_id}")
 
+    def apply_all(request: Request):
+        """Add every transfer that is matched and not added yet (items still to check are left out)."""
+        for j, c in [(j, st.counts(j["id"])) for j in st.jobs()]:
+            if j["state"] in ("ready", "review") and c.get("matched"):
+                app.submit(j["id"], lambda j=j: transfer.apply(st, j["id"], app.client(j["dst"])), (j["dst"],))
+        return back("/")
+
     def action(request: Request):
         job_id, what = request.path_params["id"], request.path_params["action"]
         j = st.job(job_id)
@@ -297,6 +317,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/callback", callback),
         Route("/playlists", playlists),
         Route("/jobs", create_jobs, methods=["POST"]),
+        Route("/jobs/apply-all", apply_all, methods=["POST"]),
         Route("/jobs/{id:int}", job),
         Route("/jobs/{id:int}/review", review),
         Route("/jobs/{id:int}/review", save_review, methods=["POST"]),

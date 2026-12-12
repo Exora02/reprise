@@ -237,3 +237,49 @@ def test_same_recording_from_two_sources_is_added_once(tmp_path, monkeypatch):
         store.put_item(job, pos, T("spotify", str(pos), "Song", "A", "ISRC1"), Match("matched", best, []), "auto")
     transfer.apply(store, job, dst)
     assert [t.id for t in Dst.lists["Mix"]] == ["single"]
+
+
+def test_artist_answers_are_kept_and_requests_counted(tmp_path, monkeypatch):
+    from reprise.transfer import Remembering
+
+    calls = []
+
+    class Svc:
+        name = "svc"
+
+        def artist_albums(self, artist_id):
+            calls.append(artist_id)
+            return ["A", "B"]
+
+        def artist_tracks(self, artist_id, name):
+            calls.append(name)
+            return [T("svc", "1", "Song", name, "ISRC1")]
+
+    store = Store(tmp_path / "t.db")
+    for _ in range(3):
+        cached = Remembering(Svc(), store)
+        assert cached.artist_albums("x") == ["A", "B"]
+        assert cached.artist_tracks("x", "Bastille")[0].isrc == "ISRC1"
+    assert calls == ["x", "Bastille"]  # asked once, then read from the database
+    assert cached.name == "svc"
+
+
+def test_add_all_and_requests_today(tmp_path, monkeypatch):
+    monkeypatch.setattr(Src, "lists", {"One": [T("src", "1", "Song", "A", "ISRC1")],
+                                       "Two": [T("src", "2", "Song", "A", "ISRC1")]})
+    monkeypatch.setattr(Dst, "lists", {})
+    store = Store(tmp_path / "t.db")
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
+    c.post("/connect/src", data={"token": "ok"})
+    c.post("/connect/dst", data={"token": "ok"})
+    c.post("/jobs", data={"src": "src", "dst": "dst", "playlist": ["One", "Two"], "name_One": "One", "name_Two": "Two"})
+    for j in (1, 2):
+        wait(c, store, j)
+    assert "Add all ready (2)" in c.get("/").text
+    c.post("/jobs/apply-all")
+    for j in (1, 2):
+        assert wait(c, store, j, ("applied", "failed"))["state"] == "applied"
+    assert "Add all ready" not in c.get("/").text
+
+    store.count_requests("dst", 41)
+    assert "41 requests today" in c.get("/").text
