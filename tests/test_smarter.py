@@ -149,3 +149,26 @@ def test_without_keychain_the_database_is_private(tmp_path):
     vault.set("x", {"tokens": {"a": 1}})
     assert vault.get("x") == {"tokens": {"a": 1}} and "reprise.db" in vault.where
     assert stat.S_IMODE(os.stat(tmp_path / "t.db").st_mode) == 0o600
+
+
+def test_unpicked_identical_copies_do_not_teach_that_exact_matches_are_wrong(tmp_path):
+    from reprise.models import Candidate, Match
+
+    store = Store(tmp_path / "t.db")
+    exact = {"title_exact": True, "artists_all": True, "dur_known": True, "dur_2": True}
+    copies = [Candidate(T("So What?", "Vince Staples", id=f"c{i}"), 0.7, [], exact) for i in range(4)]
+    store.remember(T("So What?", "Vince Staples", id="src"), "dst", Match("matched", copies[0].item, copies), "user")
+    store.remember(T("Noel", "NOEL", id="src2"), "dst",
+                   Match("missing", None, [Candidate(T("Noel", "Noel", id="n"), 0.65, [], {"title_exact": True})]), "user")
+    assert sorted(y for _, y in store.answered_tracks()) == [0, 1]  # the 3 unpicked copies are not "wrong"
+
+
+def test_learning_never_lowers_a_certain_match():
+    always_no = lambda features: 0.0  # noqa: E731
+    src = T("Good Luck, Babe!", "Chappell Roan", album="Good Luck, Babe!")
+    m = find(src, Catalog([T("Good Luck, Babe!", "Chappell Roan", album="Good Luck, Babe!")]), Prefs(), model=always_no)
+    assert m.status == "matched" and not any("adjusted" in r for r in m.candidates[0].reasons)
+
+
+def test_edit_mention_with_the_same_length_is_the_same_cut():
+    assert compare(T("My Only Chance (LP edit)", "The Toxic Avenger"), T("My Only Chance", "The Toxic Avenger")).score >= 0.95

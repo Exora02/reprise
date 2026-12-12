@@ -197,13 +197,19 @@ class Store:
     # training data and MusicBrainz cache
 
     def answered_tracks(self) -> list[tuple[dict, int]]:
-        """(features, 1 if you picked it else 0) for every candidate you were shown and answered about."""
+        """What your answers teach: the version you picked is right (1); after "No match", every candidate you
+        were shown is wrong (0). Versions you did not pick are not counted as wrong: they were often identical
+        copies of the one you chose (same recording on another album)."""
         rows = []
         for r in self._exec("SELECT best, candidates FROM matches WHERE decided_by = 'user' AND src_id LIKE 'track:%'"):
             best = _load(r["best"])
             for c in load_candidates(r["candidates"]):
-                if c.score > 0 and c.features:
-                    rows.append((c.features, int(best is not None and c.item.id == best.id)))
+                if not c.features or c.score <= 0:
+                    continue
+                if best is None:
+                    rows.append((c.features, 0))
+                elif c.item.id == best.id:
+                    rows.append((c.features, 1))
         return rows
 
     def mb_isrcs(self, isrc: str) -> set[str] | None:

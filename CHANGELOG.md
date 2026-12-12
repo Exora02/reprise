@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.4.1 (2026-12-12)
+
+### Fixed
+- Learning from your answers lowered perfect matches ("adjusted from your answers: 1.00 to 0.85"), most visible with YouTube Music. When you picked one of several identical copies, the others were learned as wrong. Now only your pick is learned (and "No match" as wrong candidates), the model is rebuilt at each transfer, and it can no longer lower a match the rules already find certain.
+- A cut mention on one side only ("LP edit") no longer counts against a match when the length is the same to the second.
+
 ## 0.4.0 (2026-12-12)
 
 ### Changed

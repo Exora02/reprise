@@ -93,6 +93,8 @@ def _matcher(store: Store, src: Provider, dst: Provider):
     prefs = store.prefs()
     src, dst = Remembering(src, store), Remembering(dst, store)
     bridge = MusicBrainz(store) if prefs.musicbrainz else None
+    if prefs.learn:
+        learn.retrain(store)  # from all answers so far, with the current labeling rules
     model = learn.load(store)
 
     def match(item: Item) -> Match:

@@ -98,6 +98,9 @@ def compare(src: Track, cand: Track, isrcs: set[str] | None = None) -> Candidate
     if title == "translit" or artist_translit:
         notes.append("matched by transliteration")
     soft = _tag_check(ps, pc, vetoes)
+    delta = abs(src.duration - cand.duration) if src.duration and cand.duration else None
+    if soft and delta is not None and delta <= 2:
+        soft = set()  # "LP edit" on one side only, same length to the second: the same cut
     if soft:
         notes.append("cut differs: " + ", ".join(sorted(soft)))
     # A version tag present on one side only, with nothing on the other: often a service dropping it.
@@ -107,7 +110,6 @@ def compare(src: Track, cand: Track, isrcs: set[str] | None = None) -> Candidate
     if same_isrc and src.isrc and cand.isrc.upper() != src.isrc.upper():
         notes.append("same recording on MusicBrainz")
 
-    delta = abs(src.duration - cand.duration) if src.duration and cand.duration else None
     if delta is not None and delta > 10 and not soft:
         vetoes.append(f"duration differs by {delta:.0f}s")
 
@@ -168,9 +170,10 @@ def _unsure(f: dict, delta: float | None) -> list[str]:
     return ["; ".join(why)]
 
 
-def _learned(c: Candidate, model: Callable[[dict], float] | None) -> Candidate:
-    """Move a score toward what your past answers say, by at most 0.15. Never touches vetoes or ISRC matches."""
-    if model and c.score > 0 and not c.features.get("same_isrc"):
+def _learned(c: Candidate, model: Callable[[dict], float] | None, sure: float = 0.95) -> Candidate:
+    """Move an uncertain score toward what your past answers say, by at most 0.15. Never touches vetoes,
+    ISRC matches, or a match already certain by the rules."""
+    if model and 0 < c.score < sure and not c.features.get("same_isrc"):
         new = round(min(c.score + 0.15, max(c.score - 0.15, model(c.features))), 3)
         if abs(new - c.score) >= 0.01:
             c.reasons.append(f"adjusted from your answers: {c.score:.2f} to {new:.2f}")
@@ -375,17 +378,17 @@ def find(src: Item, dst: Catalog, prefs: Prefs, src_catalog: Catalog | None = No
         sure = lambda: any(c.score >= prefs.auto_accept for c in seen.values())  # noqa: E731
         if src.isrc:
             for t in dst.by_isrc(src.isrc):
-                seen[t.id] = _learned(compare(src, t, isrcs), model)
+                seen[t.id] = _learned(compare(src, t, isrcs), model, prefs.auto_accept)
         if src.isrc and bridge and not sure():
             linked = bridge(src.isrc) - isrcs
             isrcs |= linked
             for code in sorted(linked)[:5]:
                 for t in dst.by_isrc(code):
-                    seen.setdefault(t.id, _learned(compare(src, t, isrcs), model))
+                    seen.setdefault(t.id, _learned(compare(src, t, isrcs), model, prefs.auto_accept))
         if not sure():
             for q in _queries(src):
                 for t in dst.search(q):
-                    seen.setdefault(t.id, _learned(compare(src, t, isrcs), model))
+                    seen.setdefault(t.id, _learned(compare(src, t, isrcs), model, prefs.auto_accept))
 
     elif isinstance(src, Album):
         if src.upc:
