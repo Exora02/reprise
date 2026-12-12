@@ -1,13 +1,17 @@
 name: release
 
-# Publishes to PyPI when a GitHub Release is published, with Trusted Publishing:
-# PyPI trusts this workflow directly, so no password or token is stored anywhere.
-# One-time setup on pypi.org (Account, Publishing, Add a pending publisher):
+# On a published GitHub Release: tests, then
+#  - standalone apps for Windows, macOS and Linux, attached to the release;
+#  - the Python package on PyPI, with Trusted Publishing (no password or token stored anywhere).
+# Run by hand (Actions tab, "Run workflow") to build the apps as downloadable artifacts without releasing.
+#
+# One-time PyPI setup on pypi.org (Account, Publishing, Add a pending publisher):
 #   project reprise-music, owner Exora02, repository reprise, workflow release.yml, environment pypi
 
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,8 +25,60 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest -q
 
-  publish:
+  apps:
     needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: macos-latest
+            name: macos-arm64
+          - os: ubuntu-latest
+            name: linux-x64
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write  # to attach the apps to the release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: ./packaging/build.sh
+      - name: Smoke test (starts, serves the home page, stops)
+        run: |
+          app=./dist/reprise; [ -f dist/reprise.exe ] && app=./dist/reprise.exe
+          REPRISE_HOME="$RUNNER_TEMP/reprise-home" "$app" --no-browser --port 8765 > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 1 45); do curl -sf http://127.0.0.1:8765/ -o page.html && break; sleep 2; done
+          cat "$RUNNER_TEMP/app.log"
+          grep -q "<title>reprise" page.html
+          kill %1 2>/dev/null || true
+          if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM reprise.exe > /dev/null 2>&1 || true; fi
+      - name: Package
+        run: |
+          version=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
+          base="reprise-${version}-${{ matrix.name }}"
+          cd dist
+          case "${{ matrix.name }}" in
+            windows-*) mv reprise.exe "$base.exe"; echo "FILE=dist/$base.exe" >> "$GITHUB_ENV" ;;
+            macos-*) zip -q "$base.zip" reprise; echo "FILE=dist/$base.zip" >> "$GITHUB_ENV" ;;
+            *) tar czf "$base.tar.gz" reprise; echo "FILE=dist/$base.tar.gz" >> "$GITHUB_ENV" ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.FILE }}
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "$FILE" --clobber
+
+  pypi:
+    needs: test
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -31,6 +87,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Check that the tag matches the version
-        run: test "v$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)" = "${GITHUB_REF_NAME}"
+        run: test "v$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)" = "${{ github.event.release.tag_name }}"
       - run: uv build
       - uses: pypa/gh-action-pypi-publish@release/v1

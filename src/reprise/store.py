@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -48,8 +49,18 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 
 def data_dir() -> Path:
-    base = os.environ.get("REPRISE_HOME") or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "reprise"
-    path = Path(base)
+    """Where Reprise keeps its database: REPRISE_HOME if set, else the usual place for app data on each system
+    (an existing ~/.local/share/reprise is kept, so updating never loses anything)."""
+    if os.environ.get("REPRISE_HOME"):
+        path = Path(os.environ["REPRISE_HOME"])
+    else:
+        xdg = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "reprise"
+        if sys.platform == "win32" and not xdg.exists():
+            path = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Reprise"
+        elif sys.platform == "darwin" and not xdg.exists():
+            path = Path.home() / "Library/Application Support/Reprise"
+        else:
+            path = xdg
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     return path
 
