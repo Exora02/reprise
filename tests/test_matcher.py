@@ -260,19 +260,41 @@ def test_artist_recognized_by_its_recordings_not_its_name():
     assert m.status == "matched" and m.best.id == "bastille-tidal"
 
 
-def test_same_name_without_shared_recordings_is_asked():
-    # NOEL on Spotify is not Noel on TIDAL: their recordings live under another TIDAL artist.
+def recordings(holder_id, holder_name, src_id):
+    """Source catalog with 3 tracks by src_id, destination filing them under holder_id."""
     class Src(ArtistCatalog):
-        def search(self, q):
-            return [T("Track", "NOEL", id="t1", isrc="N1", artist_ids=("noel-spotify",))]
+        def artist_tracks(self, artist_id, name):
+            return [T(f"Track {i}", name, id=f"t{i}", isrc=f"I{i}", artist_ids=(src_id,)) for i in range(3)]
 
     class Dst(ArtistCatalog):
         def by_isrc(self, isrc):
-            return [T("Track", "NOEL", id="d1", isrc=isrc, artist_ids=("not-listed",))]
+            return [T("Track", holder_name, id="d" + isrc, isrc=isrc, artist_ids=(holder_id,))]
 
-    dst = Dst([R("Noel", "noel-tidal")], {"noel-tidal": ["Something Else"]})
-    m = find(R("NOEL", "noel-spotify"), dst, Prefs(), src_catalog=Src([], {"noel-spotify": ["Mine"]}))
-    assert m.status != "matched"
+    return Src, Dst
+
+
+def test_the_artist_holding_the_recordings_wins_over_a_namesake():
+    # Spotify NOEL is not TIDAL "Noel": NOEL's recordings sit under another TIDAL artist named NOEL.
+    Src, Dst = recordings("noel-real", "NOEL", "noel-spotify")
+    m = find(R("NOEL", "noel-spotify"), Dst([R("Noel", "noel-other")], {}), Prefs(), src_catalog=Src([], {}))
+    assert m.status == "matched" and m.best.id == "noel-real"
+    assert {c.item.id: c.score for c in m.candidates}["noel-other"] < 0.6
+
+
+def test_namesake_without_the_recordings_is_missing():
+    Src, Dst = recordings("someone", "Someone Else", "silence-spotify")
+    dst = Dst([R("Silence", "silence-other")], {})
+    m = find(R("Silence", "silence-spotify"), dst, Prefs(), src_catalog=Src([], {}))
+    other = {c.item.id: c for c in m.candidates}["silence-other"]
+    assert other.score < 0.6 and "recordings are under another artist" in other.reasons[0]
+    # the artist that holds them, under another name, is offered for you to confirm
+    assert m.status == "review" and m.best.id == "someone"
+
+
+def test_common_name_found_through_its_own_tracks():
+    Src, Dst = recordings("stephen-tidal", "STEPHEN", "stephen-spotify")
+    m = find(R("Stephen", "stephen-spotify"), Dst([R("STEPHEN", "stephen-tidal")], {}), Prefs(), src_catalog=Src([], {}))
+    assert m.status == "matched" and m.best.id == "stephen-tidal"
 
 
 def test_album_lists_of_different_lengths_still_compare():

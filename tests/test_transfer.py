@@ -146,6 +146,7 @@ def test_full_flow(tmp_path, monkeypatch):
     assert store.counts(1) == {"matched": 2, "missing": 1, "review": 1}
     assert store.items(1, "matched")[0]["best"].id == "a24"  # highest quality wins
 
+    assert "length unknown" in c.get("/jobs/1").text  # why an item is to check, on the tracklist
     page = c.get("/jobs/1/review").text
     assert "Other" in page
     c.post("/jobs/1/review", data={"pos_2": "o"})

@@ -163,6 +163,12 @@ class Spotify(BrowserLogin):
     def search_artists(self, query: str) -> list[Artist]:
         return _some(map(parse_artist, self._search(query, "artist")))
 
+    def artist_tracks(self, artist_id: str, name: str) -> list[Track]:
+        """Tracks by this artist: the artist: filter keeps a common name ("Stephen") from drowning in
+        tracks titled Stephen or by other Stephens."""
+        name = name.replace('"', " ")
+        return [t for t in map(parse_track, self._search(f'artist:"{name}"', "track")) if t]
+
     def artist_albums(self, artist_id: str) -> list[str]:
         # Development Mode apps get "400 Invalid limit" above 10 since February 2026: two pages of 10.
         names = []

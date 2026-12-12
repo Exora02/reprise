@@ -81,9 +81,11 @@
       <span class="mono g st {{ i.status }}" title="{{ word[i.status] }}{% if i.decided_by == 'user' %}, decided by you{% endif %}">{{ glyph[i.status] }}</span>
       {% if i.best %}
         <span class="grow"><a class="t quiet" href="{{ i.best.url }}" target="_blank" rel="noopener" style="font-weight:400;color:var(--soft)">{{ i.best.title }}{% if i.best.version %} ({{ i.best.version }}){% endif %}</a>
-          <span class="s mono">{{ [i.best.quality_label, "explicit" if i.best.explicit else "", "you chose" if i.decided_by == "user" else ""] | select | join(" · ") or "&nbsp;" | safe }}</span></span>
+          <span class="s mono">{{ [i.best.quality_label, "explicit" if i.best.explicit else "", "you chose" if i.decided_by == "user" else ""] | select | join(" · ") or "&nbsp;" | safe }}</span>
+          {% if i.status == "review" %}{% set c = i.candidates | selectattr("item.id", "equalto", i.best.id) | first %}
+            {% if c and c.reasons %}<span class="s" style="color:var(--accent-ink)">{{ c.reasons | first }}</span>{% endif %}{% endif %}</span>
       {% else %}
-        <span class="grow s">{% if i.decided_by == "error" %}<span class="error">could not check: {{ i.note }}</span>{% elif i.decided_by == "user" %}no match, you chose{% elif i.candidates %}not on {{ providers[job.dst].label }} · closest is {{ i.candidates[0].item.title }}, {{ (i.candidates[0].reasons | first | default("")).split(":")[0] }}{% else %}not on {{ providers[job.dst].label }}{% endif %}</span>
+        <span class="grow s">{% if i.decided_by == "error" %}<span class="error">could not check: {{ i.note }}</span>{% elif i.decided_by == "user" %}no match, you chose{% elif i.candidates and i.src.kind == "artist" %}not on {{ providers[job.dst].label }} · {{ i.candidates[0].item.title }}: {{ i.candidates[0].reasons | first | default("") }}{% elif i.candidates %}not on {{ providers[job.dst].label }} · closest is {{ i.candidates[0].item.title }}, {{ (i.candidates[0].reasons | first | default("")).split(":")[0] }}{% else %}not on {{ providers[job.dst].label }}{% endif %}</span>
       {% endif %}
     </span>
   </div>
