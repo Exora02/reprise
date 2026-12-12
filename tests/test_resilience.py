@@ -229,7 +229,7 @@ def test_quota_names_the_right_service_and_pauses_it(tmp_path):
     assert "paused until" in c.get("/").text
 
 
-def test_adding_works_while_the_source_is_paused(tmp_path):
+def test_adding_works_while_the_source_is_paused(tmp_path, monkeypatch):
     import time
 
     from starlette.testclient import TestClient
@@ -241,8 +241,8 @@ def test_adding_works_while_the_source_is_paused(tmp_path):
     c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
     c.post("/connect/src", data={"token": "ok"})
     c.post("/connect/dst", data={"token": "ok"})
-    Src.lists = {"Mix": [T("src", "1", "Song", "A", "ISRC1")]}
-    Dst.lists = {}
+    monkeypatch.setattr(Src, "lists", {"Mix": [T("src", "1", "Song", "A", "ISRC1")]})
+    monkeypatch.setattr(Dst, "lists", {})
     c.post("/jobs", data={"src": "src", "dst": "dst", "playlist": "Mix", "name_Mix": "Mix"})
     wait(c, store, 1)
     store.set_setting("paused.src", time.time() + 3600)  # the source used up its quota after matching
