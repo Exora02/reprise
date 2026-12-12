@@ -96,15 +96,16 @@ def _check(store: Store, job_id: int) -> None:
         raise StoppedByYou("Stopped by you.")
 
 
-def _attempt(match, item: Item, dst: Provider, errors: list[str]) -> tuple[Match, str | None]:
+def _attempt(match, item: Item, services: tuple, errors: list[str]) -> tuple[Match, str | None]:
     """Match one item. A failure is recorded on the item instead of ending the transfer."""
     try:
         m = match(item)
     except Exception as e:
         msg = f"{type(e).__name__}: {e}"
         if str(e)[:3] in REFUSED:
-            raise Stopped(f"{dst.label} refused the request ({str(e)[:3]}), so Reprise stopped to avoid making it "
-                          f"worse. Wait a while, then use Sync with source. Details: {msg}") from e
+            who = next((p.label for p in services if p.name in str(e).lower()), services[-1].label)
+            raise Stopped(f"{who} refused the request ({str(e)[:3]}), so Reprise stopped to avoid making it "
+                          f"worse. Details: {e}") from e
         errors.append(msg)
         if len(errors) >= STOP_AFTER:
             raise Stopped(f"Stopped after {STOP_AFTER} errors in a row. Last one: {msg}") from e
@@ -166,7 +167,7 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
         if mem and (mem[1] == "user" or mem[0].status == "matched"):
             m, by = mem
         else:
-            m, error = _attempt(match, item, dst, errors)
+            m, error = _attempt(match, item, (src, dst), errors)
             if error:
                 store.put_item(job_id, pos, item, m, "error", error)
                 store.update_job(job_id, done=pos + 1)
@@ -188,7 +189,7 @@ def recheck(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
     match, errors = _matcher(store, src, dst), []
     for n, it in enumerate(todo, 1):
         _check(store, job_id)
-        m, error = _attempt(match, it["src"], dst, errors)
+        m, error = _attempt(match, it["src"], (src, dst), errors)
         if error:
             store.put_item(job_id, it["pos"], it["src"], m, "error", error)
             store.update_job(job_id, done=n)

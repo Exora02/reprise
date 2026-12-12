@@ -18,7 +18,17 @@ MAX_WAIT = 60  # seconds; a longer "come back later" (quota exceeded) stops the 
 
 
 class TooLongToWait(httpx.HTTPError):
-    """Starts with the status code so the transfer recognizes a refusal and stops cleanly."""
+    """Starts with the status code so the transfer recognizes a refusal and stops cleanly.
+    `host` and `until` (epoch seconds) let Reprise pause that service until then."""
+
+    def __init__(self, message: str, host: str, until: float):
+        super().__init__(message)
+        self.host, self.until = host, until
+
+
+def wait_text(seconds: float) -> str:
+    minutes = max(1, round(seconds / 60))
+    return f"{minutes} min" if minutes < 90 else f"{minutes // 60} h {minutes % 60:02d} min"
 
 
 class Pacer:
@@ -69,9 +79,9 @@ class PacedTransport(httpx.BaseTransport):
             pause = _retry_after(resp, attempt)
             resp.close()
             if pause > MAX_WAIT:
-                minutes = max(1, round(pause / 60))
-                raise TooLongToWait(f"{resp.status_code} {request.url.host} asks to wait about {minutes} min "
-                                    "before the next request (rate limit or quota). Try again later.")
+                raise TooLongToWait(f"{resp.status_code} {request.url.host} asks to wait about {wait_text(pause)} "
+                                    "before the next request (rate limit or daily quota).",
+                                    request.url.host, time.time() + pause)
             self.pacer.slow_down(pause)
         raise AssertionError("unreachable")
 

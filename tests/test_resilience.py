@@ -182,3 +182,48 @@ def test_quit_only_from_reprise_itself(tmp_path, monkeypatch):
     c = TestClient(web.build(Store(tmp_path / "t.db"), {}), base_url="http://127.0.0.1:8765")
     assert c.post("/quit", headers={"origin": "https://evil.example"}).status_code == 403 and exits == []
     assert c.post("/quit").status_code == 200 and exits == [(0,)]
+
+
+def test_quota_names_the_right_service_and_pauses_it(tmp_path):
+    import time
+
+    from starlette.testclient import TestClient
+
+    from reprise.providers._http import TooLongToWait
+    from reprise.web import App, build
+    from test_transfer import Dst, Src
+
+    class Spotify(Source):
+        name, label = "spotify", "Spotify"
+
+    class Tidal(Flaky):
+        name, label = "tidal", "TIDAL"
+
+    quota = TooLongToWait("429 api.spotify.com asks to wait about 23 h 16 min", "api.spotify.com",
+                          time.time() + 1396 * 60)
+
+    class SpotifyRefuses(Tidal):
+        def search(self, q):
+            raise quota
+
+    store = Store(tmp_path / "t.db")
+    job = store.create_job("spotify", "p", "P", "tidal")
+    try:
+        transfer.plan(store, job, Spotify(2), SpotifyRefuses())
+        raise AssertionError("should stop")
+    except transfer.Stopped as e:
+        assert str(e).startswith("Spotify refused the request (429)")  # not TIDAL
+        stopped = e
+
+    providers = {"spotify": Src, "tidal": Dst}
+    app = App(store, providers)
+    app.remember_pause(stopped)
+    assert app.paused("spotify") and not app.paused("tidal")
+
+    c = TestClient(build(store, providers), base_url="http://127.0.0.1:8765")
+    store.set_setting("conn.spotify", {"token": "ok"})
+    store.set_setting("conn.tidal", {"token": "ok"})
+    c.post("/jobs", data={"src": "spotify", "dst": "tidal", "playlist": "Mix", "name_Mix": "Mix"})
+    new = store.jobs()[0]
+    assert new["state"] == "failed" and "asked Reprise to wait until" in new["error"] and "23 h" in new["error"]
+    assert "paused until" in c.get("/").text

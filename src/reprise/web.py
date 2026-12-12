@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import queue
 import threading
+import time
 import traceback
+from datetime import datetime
 from dataclasses import asdict, fields
 from pathlib import Path
 
@@ -19,6 +21,7 @@ from starlette.templating import Jinja2Templates
 from . import learn, transfer
 from .models import Prefs
 from .providers import PROVIDERS
+from .providers._http import TooLongToWait, wait_text
 from .store import Store
 from .vault import Vault
 
@@ -75,11 +78,33 @@ class App:
             except Exception as e:  # shown on the job page; the worker keeps running
                 traceback.print_exc()
                 self.store.update_job(job_id, state="failed", error=f"{type(e).__name__}: {e}")
+                self.remember_pause(e)
             finally:
                 for name in list(self.clients):  # tokens may have been refreshed during the job
                     self.save_tokens(name)
 
-    def submit(self, job_id: int, fn) -> None:
+    def remember_pause(self, e: BaseException) -> None:
+        """A service asked to wait (quota): note until when, so nothing is sent to it before then."""
+        while e is not None and not isinstance(e, TooLongToWait):
+            e = e.__cause__ or e.__context__
+        if e is not None:
+            for name in self.providers:
+                if name in e.host:
+                    self.store.set_setting(f"paused.{name}", e.until)
+
+    def paused(self, name: str) -> float | None:
+        until = self.store.get_setting(f"paused.{name}")
+        return until if until and until > time.time() else None
+
+    def submit(self, job_id: int, fn, services: tuple = ()) -> None:
+        for name in services:
+            until = self.paused(name)
+            if until:  # refuse here: every request now would be refused too, and may extend the wait
+                when = datetime.fromtimestamp(until).strftime("%a %H:%M")
+                self.store.update_job(job_id, state="failed", error=(
+                    f"{self.providers[name].label} asked Reprise to wait until {when} (in about "
+                    f"{wait_text(until - time.time())}): its daily request quota is used up. Start again after that."))
+                return
         self.store.update_job(job_id, state="queued")
         self.jobs.put((job_id, fn))
 
@@ -124,7 +149,8 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             # Qobuz sends its login code back to the root URL (see providers/qobuz.py).
             return await callback(request, "qobuz")
         jobs = [(j, st.counts(j["id"])) for j in st.jobs()]
-        return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs,
+        paused = {n: datetime.fromtimestamp(u).strftime("%a %H:%M") for n in app.providers if (u := app.paused(n))}
+        return page(request, "index.html", connected=app.connected(), errors=app.errors, jobs=jobs, paused=paused,
                     vault=app.vault.where, redirect=f"http://127.0.0.1:{request.url.port or 8765}/callback")
 
     async def finish_connect(name: str, kwargs: dict, tokens: dict | None = None) -> None:
@@ -191,7 +217,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         last = None
         for pid, name in names.items():
             last = st.create_job(src, pid, name, dst)
-            app.submit(last, lambda j=last: transfer.plan(st, j, app.client(src), app.client(dst)))
+            app.submit(last, lambda j=last: transfer.plan(st, j, app.client(src), app.client(dst)), (src, dst))
         return back(f"/jobs/{last}" if len(names) == 1 else "/")
 
     def job(request: Request):
@@ -235,7 +261,7 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             "replan": lambda: transfer.plan(st, job_id, app.client(j["src"]), dst()),
             "undo": lambda: transfer.undo(st, job_id, dst()),
         }[what]
-        app.submit(job_id, fn)
+        app.submit(job_id, fn, (j["src"], j["dst"]))
         return back(f"/jobs/{job_id}")
 
     def quit_(request: Request):

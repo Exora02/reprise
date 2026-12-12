@@ -51,7 +51,7 @@
   {% if connected[name] %}
   <div>
     <span class="grow"><span class="t">{{ p.label }}</span></span>
-    <span class="mono dim">connected</span>
+    <span class="mono {% if paused[name] %}error{% else %}dim{% endif %}">{% if paused[name] %}paused until {{ paused[name] }}{% else %}connected{% endif %}</span>
     <form class="inline" method="post" action="/disconnect/{{ name }}"><button class="link">Disconnect</button></form>
   </div>
   {% else %}
