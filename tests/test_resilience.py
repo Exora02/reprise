@@ -227,3 +227,26 @@ def test_quota_names_the_right_service_and_pauses_it(tmp_path):
     new = store.jobs()[0]
     assert new["state"] == "failed" and "asked Reprise to wait until" in new["error"] and "23 h" in new["error"]
     assert "paused until" in c.get("/").text
+
+
+def test_adding_works_while_the_source_is_paused(tmp_path):
+    import time
+
+    from starlette.testclient import TestClient
+
+    from reprise.web import build
+    from test_transfer import Dst, Src, wait
+
+    store = Store(tmp_path / "t.db")
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")
+    c.post("/connect/src", data={"token": "ok"})
+    c.post("/connect/dst", data={"token": "ok"})
+    Src.lists = {"Mix": [T("src", "1", "Song", "A", "ISRC1")]}
+    Dst.lists = {}
+    c.post("/jobs", data={"src": "src", "dst": "dst", "playlist": "Mix", "name_Mix": "Mix"})
+    wait(c, store, 1)
+    store.set_setting("paused.src", time.time() + 3600)  # the source used up its quota after matching
+    c.post("/jobs/1/apply")
+    assert wait(c, store, 1, ("applied", "failed"))["state"] == "applied"
+    c.post("/jobs/1/replan")
+    assert "asked Reprise to wait" in store.job(1)["error"]  # re-reading the source is refused

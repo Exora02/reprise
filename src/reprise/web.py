@@ -261,7 +261,8 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             "replan": lambda: transfer.plan(st, job_id, app.client(j["src"]), dst()),
             "undo": lambda: transfer.undo(st, job_id, dst()),
         }[what]
-        app.submit(job_id, fn, (j["src"], j["dst"]))
+        # Adding and undoing only talk to the destination: a paused source must not block them.
+        app.submit(job_id, fn, (j["dst"],) if what in ("apply", "undo") else (j["src"], j["dst"]))
         return back(f"/jobs/{job_id}")
 
     def quit_(request: Request):
