@@ -3,13 +3,14 @@
 What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the code works is in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Where things stand (0.8)
+## Where things stand (0.10)
 
 - Four services, both ways: Spotify, TIDAL, Qobuz, YouTube Music. Playlists, liked songs, saved albums, followed artists.
 - Matching tested on live Spotify to TIDAL and Spotify to YouTube Music transfers; many fixes came from them.
 - Own API client for Spotify, TIDAL and Qobuz since 0.4.0 (Minim removed).
 - Apps for Windows, macOS (Apple silicon) and Linux, and the package on PyPI, published by `release.yml`.
 - Sync since 0.9.0: one way or two ways, hourly, daily or weekly; playlists only lose tracks, libraries only gain.
+- Docker image since 0.10.0 (ghcr.io), with public address, allowed hosts and optional password settings.
 
 ## Road to 1.0
 
@@ -24,7 +25,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 
 **Nothing lost, nothing stuck**
 - [ ] Versioned database migrations (today: a list of added columns in `Store.__init__`)
-- [x] No transfer removes what Reprise did not create
+- [x] Removals only where you asked for them: Delete created playlist, and playlist sync (one way warns that hand-added tracks go)
 - [x] No job without a way forward (interrupted, stopped, failed all offer Start again)
 
 **Installable and supported**
@@ -39,13 +40,13 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 
 **Basics**
 - [ ] Keyboard and screen-reader pass on the interface
-- [ ] One security review of the local server and the stored logins
+- [ ] One security review of the local server, the server settings (password, allowed hosts) and the stored logins
+- [ ] Live check of the Docker image behind a reverse proxy, with logins through the public address
 
 ## Later
 
 - Self-hosted libraries: Navidrome, Jellyfin, Plex (Subsonic API, file tags)
 - File import and export: CSV, JSPF/XSPF, M3U
-- Docker image for a home server, with host, public address and optional password settings (next: 0.10.0)
 - Undo for library transfers (remove only the songs, albums and artists Reprise added)
 - French interface
 - Smarter matching: learn from ISRC-confirmed pairs too, with a calibration report; MusicBrainz artist aliases for kanji and hanzi names

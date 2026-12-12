@@ -122,6 +122,15 @@ Errors must start with the HTTP status (`ApiError`), so refusals stop a job clea
 - **YouTube Music**: ytmusicapi with browser headers (cleaned of Windows line ends). No ISRC, so matching relies on
   title, artists, length and album; search keeps official songs. Likes go one request per song.
 
+## Server settings
+
+`web.Config` reads `REPRISE_PUBLIC_URL`, `REPRISE_ALLOWED_HOSTS` and `REPRISE_PASSWORD`; `cli.py` adds `--host`
+(`REPRISE_HOST`), `--port` (`REPRISE_PORT`) and `--public-url`. `LocalOnly` allows a Host header that is a loopback
+name, the public address's host, or an allowed host; checks the Origin of writes; and asks for the password (HTTP
+Basic) on everything but `/health`. Login redirects are built from `Config.base_url` (the public address, or
+`http://127.0.0.1:<port>`). The Docker image sets `REPRISE_HOME=/data` and `REPRISE_HOST=0.0.0.0` and runs
+`reprise --no-browser` as an unprivileged user.
+
 ## Data
 
 `store.py` creates tables with `CREATE TABLE IF NOT EXISTS` and adds later columns in `Store.__init__`. When adding
@@ -136,10 +145,11 @@ macOS (an existing `~/.local/share/reprise` is kept everywhere).
    `CHANGELOG.md`. Minor version for features, patch for fixes.
 2. Commit, tag `vX.Y.Z` (annotated), push the commit and the tag.
 3. Publish a GitHub Release for the tag. `release.yml` then runs the tests, builds and smoke-tests the apps on
-   Windows, macOS and Linux and attaches them, and publishes to PyPI with Trusted Publishing.
+   Windows, macOS and Linux and attaches them, builds, checks and pushes the Docker image (amd64, arm64) to
+   ghcr.io, and publishes to PyPI with Trusted Publishing.
 
-To check the app builds without releasing, run the release workflow by hand (Actions, release, Run workflow): the
-apps come out as artifacts and PyPI is skipped. Locally: `./packaging/build.sh` builds the app for the current
+To check the builds without releasing, run the release workflow by hand (Actions, release, Run workflow): the
+apps come out as artifacts, the image is built and smoke-tested but not pushed, and PyPI is skipped. Locally: `./packaging/build.sh` builds the app for the current
 system into `dist/`.
 
 ## Live-test checklist

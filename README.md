@@ -150,6 +150,36 @@ The development version: `uv tool install git+https://github.com/Exora02/reprise
 
 Reprise opens http://127.0.0.1:8765. Your data stays on your computer: `~/.local/share/reprise` on Linux, `%LOCALAPPDATA%\Reprise` on Windows, `~/Library/Application Support/Reprise` on macOS, or `$REPRISE_HOME`.
 
+### Home server (Docker)
+
+Run Reprise on a server so scheduled syncs keep going while your computer is off. The image is `ghcr.io/exora02/reprise` (amd64 and arm64).
+
+```yaml
+# compose.yaml
+services:
+  reprise:
+    image: ghcr.io/exora02/reprise:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"      # reachable through your reverse proxy only
+    volumes:
+      - ./reprise-data:/data        # database and logins
+    environment:
+      REPRISE_PUBLIC_URL: https://reprise.example.com
+      # REPRISE_PASSWORD: choose-one   # if the address is reachable by others
+```
+
+| Setting | What it does |
+|---|---|
+| `REPRISE_PUBLIC_URL` | The address you open Reprise at, behind your reverse proxy. Login redirects use it, so register `https://reprise.example.com/callback` in your Spotify and TIDAL apps (Spotify needs https for anything but 127.0.0.1). |
+| `REPRISE_PASSWORD` | Optional. Every page asks for it (any user name). Skip it if only you can reach the address, on Tailscale for example. |
+| `REPRISE_ALLOWED_HOSTS` | Other names or addresses allowed to open Reprise, comma separated, for example `192.168.1.10` for direct access on your network. |
+| `REPRISE_PORT` | The port inside the container, 8765 by default. |
+
+Without a reverse proxy, open Reprise through an SSH tunnel (`ssh -L 8765:localhost:8765 your-server`, then http://127.0.0.1:8765) and keep the default redirect address `http://127.0.0.1:8765/callback`. Containers have no system keychain: logins are kept in the database under `/data`, readable only by the container's user.
+
+The same settings work outside Docker: `reprise --host 0.0.0.0 --public-url https://reprise.example.com`.
+
 ## Connect your services
 
 You use your own API access. Reprise has no server and ships no shared keys.
@@ -196,7 +226,7 @@ Qobuz has no public API, so Reprise uses the web player's access. It can break w
 ## Privacy and safety
 
 - Everything runs on your computer. No telemetry, no account, no Reprise server.
-- The web interface listens on 127.0.0.1 only, and refuses requests coming from other websites.
+- The web interface listens on 127.0.0.1 only, and refuses requests coming from other websites. On a server, you choose who can reach it (public address, allowed hosts, optional password).
 - Nothing is written to a service before you press Add.
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
 - Logins (service tokens) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Reprise never sees your Qobuz password: you sign in on qobuz.com.

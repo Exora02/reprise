@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.10.0 (2026-12-12)
+
+### Added
+- Docker image `ghcr.io/exora02/reprise` (amd64, arm64) for a home server: data in `/data`, a health check, built and checked by GitHub Actions on each release.
+- Server settings: `REPRISE_PUBLIC_URL` (the address behind your reverse proxy, used for login redirects), `REPRISE_ALLOWED_HOSTS`, an optional `REPRISE_PASSWORD`, and `--host` / `--public-url` options outside Docker.
+
 ## 0.9.0 (2026-12-12)
 
 ### Added
