@@ -73,8 +73,18 @@ def _some(items) -> list:
 class Spotify(BrowserLogin):
     name, label = "spotify", "Spotify"
     fields = [("client_id", "Client ID", "text")]
-    help = ("Create an app at developer.spotify.com/dashboard (Web API), add the redirect URI {redirect}, "
-            "and paste its Client ID. Personal apps need a Premium owner and allow 5 users.")
+    steps = [
+        ("Open the Spotify developer dashboard and log in. The account that creates the app needs Premium.",
+         "https://developer.spotify.com/dashboard"),
+        ("Click Create app. Any name and description work.", None),
+        ("In Redirect URIs, paste exactly {redirect} and click Add.", None),
+        ("Tick Web API, accept the terms, and Save.", None),
+        ("Open the app's Settings and copy its Client ID.", None),
+        ("Moving music for another Spotify account than yours? Add its email in the app's User Management.", None),
+        ("Paste the Client ID below and press Connect. Spotify asks you to approve.", None),
+    ]
+    help = ("If Spotify shows \"Invalid redirect URI\", the address in your app differs from the one above: it must "
+            "match exactly, with 127.0.0.1 (not localhost). Personal apps allow up to 5 users.")
     oauth = {"authorize": "https://accounts.spotify.com/authorize", "token": "https://accounts.spotify.com/api/token",
              "scopes": ["playlist-read-private", "playlist-read-collaborative", "playlist-modify-private",
                         "playlist-modify-public", "user-library-read", "user-library-modify", "user-follow-read",

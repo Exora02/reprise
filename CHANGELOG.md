@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.7.0 (2026-12-12)
+
+### Added
+- Guided setup: each service shows numbered steps with a link to the right dashboard, the redirect address with a copy button, and the classic mistakes to avoid (Spotify "Invalid redirect URI", localhost instead of 127.0.0.1, User Management).
+- A "get started" path on the home page until two services are connected.
+
 ## 0.6.0 (2026-12-12)
 
 ### Added

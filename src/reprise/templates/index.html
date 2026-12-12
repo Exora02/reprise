@@ -4,6 +4,20 @@
 <h1>Move your music</h1>
 <p class="lede">Playlists, liked songs, albums and artists. Reprise only adds what it is sure about, picks the best version, and asks you about the rest.</p>
 
+{% set count = connected.values() | select | list | length %}
+{% if not ready %}
+<ol class="start">
+  <li {% if count >= 1 %}class="done"{% endif %}>Connect the service you are leaving{% if count >= 1 %} ✓{% endif %}</li>
+  <li {% if count >= 2 %}class="done"{% endif %}>Connect the service you are moving to</li>
+  <li>Choose what moves. Nothing is written until you press Add.</li>
+</ol>
+<p class="note">Each service shows its steps when you press Connect below. About 5 minutes for Spotify and TIDAL, which need a free developer app; one click for Qobuz.</p>
+<style>
+  .start { margin: 28px 0 0; padding-left: 22px; display: grid; gap: 8px; }
+  .start li::marker { color: var(--accent); font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .start li.done { color: var(--dim); }
+</style>
+{% else %}
 <form action="/playlists" class="pick">
   <div><label class="f" for="src">From</label>
     <select id="src" name="src">{% for n, p in providers.items() %}<option value="{{ n }}" {% if not connected[n] %}disabled{% endif %}>{{ p.label }}</option>{% endfor %}</select></div>
@@ -11,7 +25,7 @@
     <select id="dst" name="dst">{% for n, p in providers.items() %}<option value="{{ n }}" {% if not connected[n] %}disabled{% endif %}>{{ p.label }}</option>{% endfor %}</select></div>
   <button class="btn go" {% if not ready %}disabled{% endif %}>Continue</button>
 </form>
-{% if not ready %}<p class="note">Connect two services below first.</p>{% endif %}
+{% endif %}
 <style>
   .pick { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; margin-top: 32px; }
   @media (max-width: 600px) { .pick { grid-template-columns: 1fr 1fr; } .pick .btn { grid-column: 1 / -1; } }
@@ -48,6 +62,12 @@
 </div>
 {% endif %}
 
+<style>
+  .steps { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 8px; font-size: 14px; color: var(--soft); }
+  .steps li::marker { color: var(--accent); font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .uri { display: inline-flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .uri code { background: var(--raise); border: 1px solid var(--rule); padding: 1px 6px; border-radius: 2px; color: var(--text); font-size: 12.5px; }
+</style>
 <h2>Services</h2>
 <p class="note" style="margin:-4px 0 12px">Logins are kept in {{ vault }}.</p>
 <div class="rows">
@@ -65,7 +85,15 @@
       <span class="link">Connect</span>
     </summary>
     <form method="post" action="/connect/{{ name }}" style="padding:12px 0 4px;max-width:480px">
-      <p class="dim" style="font-size:13.5px;margin-bottom:16px;white-space:pre-line">{{ p.help.replace("{redirect}", redirect) }}</p>
+      <ol class="steps">
+        {% for text, url in (p.steps or []) %}
+        {% set parts = text.split("{redirect}") %}
+        <li>{{ parts[0] }}{% if parts | length > 1 %}<span class="uri"><code>{{ redirect }}</code><button type="button" class="link"
+            onclick="navigator.clipboard.writeText('{{ redirect }}').then(() => { this.textContent = 'copied'; setTimeout(() => this.textContent = 'copy', 1500) })">copy</button></span>{{ parts[1] }}{% endif %}
+          {% if url %}<a href="{{ url }}" target="_blank" rel="noopener">open ↗</a>{% endif %}</li>
+        {% endfor %}
+      </ol>
+      <p class="dim" style="font-size:13px;margin-bottom:16px">{{ p.help }}</p>
       {% for key, label, kind in p.fields %}
         <label class="f" for="{{ name }}-{{ key }}">{{ label }}</label>
         {% if kind == "textarea" %}

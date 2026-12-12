@@ -105,9 +105,11 @@ def web_player_credentials() -> tuple[str, str]:
 class Qobuz:
     name, label = "qobuz", "Qobuz"
     fields: list = []  # nothing to type: the login happens on qobuz.com
-    help = ("Connect opens qobuz.com: sign in there and you come back here. Qobuz has no public API, so "
-            "Reprise uses the web player's access. It can break when Qobuz changes its player, and may go "
-            "against Qobuz's terms of service.")
+    steps = [
+        ("Press Connect: qobuz.com opens. Sign in there, and Qobuz sends you back here.", None),
+    ]
+    help = ("Qobuz has no public API, so Reprise uses the web player's access. Reprise never sees your password. "
+            "It can break when Qobuz changes its player, and may go against Qobuz's terms of service.")
     # Qobuz returns to the root URL with ?code_autorisation=..., like the qobuz-dl login that is known to work.
     callback = "/"
     AUTH_URL = "https://www.qobuz.com/signin/oauth"

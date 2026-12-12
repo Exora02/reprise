@@ -14,7 +14,8 @@ from test_smarter import DictKeyring
 
 
 class OAuthFake(BrowserLogin):
-    name, label, help, secrets = "svc", "Service", "redirect {redirect}", ()
+    name, label, help, secrets = "svc", "Service", "", ()
+    steps = [("Add the redirect URI {redirect} to your app.", None)]
     fields = [("client_id", "Client ID", "text")]
     oauth = {"authorize": "https://login.example/authorize", "token": "https://login.example/token",
              "scopes": ["a", "b"]}

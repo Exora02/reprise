@@ -121,8 +121,14 @@ def _next(resp: dict) -> str | None:
 class Tidal(BrowserLogin):
     name, label = "tidal", "TIDAL"
     fields = [("client_id", "Client ID", "text")]
-    help = ("Create an app at developer.tidal.com/dashboard, add the redirect URI {redirect}, "
-            "enable the playlists, collection, search and user scopes, and paste its Client ID.")
+    steps = [
+        ("Open the TIDAL developer dashboard and log in with your TIDAL account.", "https://developer.tidal.com/dashboard"),
+        ("Create an app. Any name works.", None),
+        ("In the app's settings, add the redirect URI {redirect}.", None),
+        ("Enable the playlists, collection, search and user scopes (read and write where offered).", None),
+        ("Copy the Client ID (the secret is not needed), paste it below and press Connect.", None),
+    ]
+    help = "If TIDAL refuses the login, check that the redirect URI in your app is exactly the one above."
     oauth = {"authorize": "https://login.tidal.com/authorize", "token": "https://auth.tidal.com/v1/oauth2/token",
              "scopes": ["collection.read", "collection.write", "playlists.read", "playlists.write",
                         "search.read", "user.read"]}

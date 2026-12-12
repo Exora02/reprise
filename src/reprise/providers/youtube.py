@@ -113,13 +113,15 @@ class YouTubeMusic:
     name, label = "youtube", "YouTube Music"
     fields = [("headers", "Request headers from music.youtube.com", "textarea")]
     secrets = ("headers",)  # your Google session: kept in the keychain, never in the database
-    help = ("1. Open music.youtube.com, signed in.\n"
-            "2. Open the developer tools (F12), Network tab, then click Library in the page.\n"
-            "3. Pick a request named browse and copy its request headers (Firefox: right click, Copy Request "
-            "Headers. Chrome: Headers, Request Headers, view source).\n"
-            "4. Paste them below.\n"
-            "They are your Google session: Reprise keeps them with your other logins, and signing out of YouTube "
-            "Music revokes them. YouTube Music access is unofficial and may go against its terms of service.")
+    steps = [
+        ("Open YouTube Music, signed in.", "https://music.youtube.com"),
+        ("Open the developer tools (F12), Network tab, then click Library in the page.", None),
+        ("Pick a request named browse and copy its request headers. Firefox: right click, Copy Request Headers. "
+         "Chrome or Edge: Headers, Request Headers, view source, then select and copy.", None),
+        ("Paste them below and press Connect.", None),
+    ]
+    help = ("These headers are your Google session: Reprise keeps them with your other logins, and signing out of "
+            "YouTube Music revokes them. YouTube Music access is unofficial and may go against its terms of service.")
     rate = 2.0
 
     def __init__(self, headers: str = "", tokens: dict | None = None):
