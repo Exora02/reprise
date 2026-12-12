@@ -41,12 +41,25 @@
 - [ ] Evaluation report in CI: false match rate must not go up
 - [ ] Scheduled one-way sync
 
+## Done in 0.3.0
+
+- [x] YouTube Music (ytmusicapi, browser headers, no ISRC)
+- [x] Add a recording once, also across sources (id and ISRC)
+- [x] Artist answers kept a week; requests per service per day on the home page
+- [x] Add all ready transfers in one click
+
+## Next
+
+- [ ] Replace Minim with Reprise's own clients (7 known Minim bugs worked around; unreleased dependency blocks PyPI)
+- [ ] Publish on PyPI with Trusted Publishing (needs the user to add a pending publisher on pypi.org)
+
 ## M4: reach
 
 - [ ] Deezer (public ISRC endpoint)
 - [ ] File import/export: CSV, JSPF/XSPF, M3U
 - [ ] Local servers via tags: Navidrome, Jellyfin, Plex
-- [ ] Apple Music (needs a paid developer account), YouTube Music (no ISRC: text matching only)
+- [ ] Apple Music (needs a paid developer account per user)
+- [ ] Deezer: new developer apps closed since 2024/2025; public playlists readable without one
 - [ ] Two-way sync with conflict handling
 - [ ] Keyboard shortcuts on the review screen
 

@@ -80,3 +80,30 @@ def test_playlist_details():
            "included": [{"id": "a", "type": "artworks", "attributes": {
                "files": [{"href": "https://r/1080.jpg", "meta": {"width": 1080, "height": 1080}}]}}]}
     assert t.parse_playlist(doc).covers == (("https://r/1080.jpg", 1080),)
+
+
+def test_youtube_music():
+    from reprise.providers import youtube as y
+
+    t = y.parse_track({"videoId": "ZrOKjDZOtkA", "title": "Wonderwall (Remastered)",
+                       "artists": [{"name": "Oasis", "id": "UCmMUZ"}],
+                       "album": {"name": "(What's The Story) Morning Glory? (Remastered)", "id": "MPREb"},
+                       "duration_seconds": 259, "isExplicit": False, "isAvailable": True})
+    assert (t.id, t.artists, t.artist_ids, t.duration, t.isrc) == ("ZrOKjDZOtkA", ("Oasis",), ("UCmMUZ",), 259, None)
+    assert t.url == "https://music.youtube.com/watch?v=ZrOKjDZOtkA"
+    assert y.parse_track({"title": "no video id"}) is None
+    a = y.parse_album({"browseId": "MPREb_G8", "title": "Beautiful", "type": "Album", "year": "2015",
+                       "artists": [{"name": "Project 46", "id": "UCX"}]})
+    assert (a.title, a.artists, a.year, a.album_type) == ("Beautiful", ("Project 46",), 2015, "album")
+    a = y.parse_album({"browseId": "MPREb_I", "title": "Morning Glory", "artist": "Oasis", "year": "1995"})
+    assert a.artists == ("Oasis",)
+    assert y.parse_artist({"browseId": "UCxEq", "artist": "WildVibes"}).title == "WildVibes"
+
+
+def test_youtube_music_rejects_headers_without_a_login():
+    import pytest
+
+    from reprise.providers.youtube import YouTubeMusic
+
+    with pytest.raises(ValueError, match="not from a signed-in"):
+        YouTubeMusic("accept: */*\ncookie: CONSENT=1")

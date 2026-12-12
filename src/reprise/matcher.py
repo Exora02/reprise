@@ -302,9 +302,11 @@ def _recordings_evidence(src: Artist, src_catalog: Catalog, dst: Catalog, tries:
     holders: dict[str, Artist] = {}
     on_dst = 0
     try:
-        mine = [t for t in _artist_tracks(src_catalog, src) if t.isrc][:tries]
+        theirs = _artist_tracks(src_catalog, src)
+        mine = [t for t in theirs if t.isrc][:tries]
         if not mine:
-            return hits, holders, 0, "no tracks by this artist found at the source"
+            return hits, holders, 0, ("the source gives no ISRC codes" if theirs
+                                      else "no tracks by this artist found at the source")
         for t in mine:
             results = dst.by_isrc(t.isrc)
             on_dst += bool(results)

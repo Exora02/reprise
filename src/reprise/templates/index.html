@@ -65,10 +65,15 @@
       <span class="link">Connect</span>
     </summary>
     <form method="post" action="/connect/{{ name }}" style="padding:12px 0 4px;max-width:480px">
-      <p class="dim" style="font-size:13.5px;margin-bottom:16px">{{ p.help.replace("{redirect}", redirect) }}</p>
+      <p class="dim" style="font-size:13.5px;margin-bottom:16px;white-space:pre-line">{{ p.help.replace("{redirect}", redirect) }}</p>
       {% for key, label, kind in p.fields %}
         <label class="f" for="{{ name }}-{{ key }}">{{ label }}</label>
+        {% if kind == "textarea" %}
+        <textarea id="{{ name }}-{{ key }}" name="{{ key }}" rows="6" required spellcheck="false" autocomplete="off"
+          style="width:100%;margin-bottom:12px;padding:10px 12px;border:1px solid var(--rule);border-radius:2px;background:var(--raise);color:var(--text);font:12px/1.4 ui-monospace,Menlo,Consolas,monospace"></textarea>
+        {% else %}
         <input id="{{ name }}-{{ key }}" name="{{ key }}" type="{{ kind }}" autocomplete="off" required style="margin-bottom:12px">
+        {% endif %}
       {% endfor %}
       <button class="btn go" style="margin-top:4px">Connect {{ p.label }}</button>
     </form>

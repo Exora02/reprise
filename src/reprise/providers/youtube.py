@@ -1,0 +1,208 @@
+"""YouTube Music, through ytmusicapi (unofficial: the official YouTube Data API allows about 100 searches a
+day, too few for a library).
+
+- No ISRC codes on YouTube Music: matching uses title, artists, length and album. Expect more items to check.
+- Search keeps official songs ("songs" results), not music videos or uploads.
+- No audio quality to rank: every version streams at the same quality.
+- Login: the request headers of a signed-in music.youtube.com tab. They hold your Google session cookie,
+  so Reprise keeps them in the system keychain. Logging out of YouTube Music in the browser revokes them.
+"""
+
+from __future__ import annotations
+
+import time
+
+from ..models import LIKED, Album, Artist, Playlist, Track
+from ._http import MAX_WAIT, Pacer, TooLongToWait, wait_text
+
+BIG = 100_000  # "everything" for ytmusicapi's library listings
+
+
+def _artists(obj: dict) -> dict:
+    arts = [a for a in obj.get("artists") or [] if a.get("name")]
+    return {"artists": tuple(a["name"] for a in arts), "artist_ids": tuple(a.get("id") or "" for a in arts)}
+
+
+def parse_track(t: dict) -> Track | None:
+    if not t or not t.get("videoId"):
+        return None
+    album = t.get("album") or {}
+    return Track(
+        service="youtube", id=t["videoId"], title=t.get("title") or "", **_artists(t),
+        album=album.get("name") or "",
+        duration=float(t["duration_seconds"]) if t.get("duration_seconds") else None,
+        explicit=t.get("isExplicit"),
+        available=t.get("isAvailable", True) is not False,
+        url=f"https://music.youtube.com/watch?v={t['videoId']}",
+    )
+
+
+def parse_album(a: dict) -> Album | None:
+    if not a or not a.get("browseId"):
+        return None
+    artists = _artists(a) if a.get("artists") else {"artists": (a["artist"],) if a.get("artist") else ()}
+    year = str(a.get("year") or "")
+    return Album(
+        service="youtube", id=a["browseId"], title=a.get("title") or "", **artists,
+        year=int(year) if year.isdigit() else None,
+        tracks=a.get("trackCount"),
+        album_type=(a.get("type") or "").lower(),
+        explicit=a.get("isExplicit"),
+        url=f"https://music.youtube.com/browse/{a['browseId']}",
+    )
+
+
+def parse_artist(a: dict) -> Artist | None:
+    if not a or not a.get("browseId"):
+        return None
+    return Artist(service="youtube", id=a["browseId"], title=a.get("artist") or a.get("name") or "",
+                  url=f"https://music.youtube.com/channel/{a['browseId']}")
+
+
+def _some(items) -> list:
+    return [x for x in items if x]
+
+
+def _paced_session(pacer: Pacer):
+    """A requests session that waits for its slot and honors Retry-After, like the httpx transport."""
+    import requests
+    from requests.adapters import HTTPAdapter
+
+    class Adapter(HTTPAdapter):
+        def send(self, request, **kwargs):
+            for attempt in range(6):
+                pacer.wait()
+                resp = super().send(request, **kwargs)
+                if resp.status_code not in (429, 502, 503, 504):
+                    pacer.ok()
+                    return resp
+                try:
+                    pause = float(resp.headers["retry-after"])
+                except (KeyError, ValueError):
+                    pause = min(60.0, 2.0 ** attempt)
+                if pause > MAX_WAIT:
+                    raise TooLongToWait(f"{resp.status_code} music.youtube.com asks to wait about "
+                                        f"{wait_text(pause)} before the next request.",
+                                        "music.youtube.com", time.time() + pause)
+                pacer.slow_down(pause)
+            return resp
+
+    session = requests.Session()
+    session.mount("https://", Adapter())
+    return session
+
+
+class YouTubeMusic:
+    name, label = "youtube", "YouTube Music"
+    fields = [("headers", "Request headers from music.youtube.com", "textarea")]
+    secrets = ("headers",)  # your Google session: kept in the keychain, never in the database
+    help = ("1. Open music.youtube.com, signed in.\n"
+            "2. Open the developer tools (F12), Network tab, then click Library in the page.\n"
+            "3. Pick a request named browse and copy its request headers (Firefox: right click, Copy Request "
+            "Headers. Chrome: Headers, Request Headers, view source).\n"
+            "4. Paste them below.\n"
+            "They are your Google session: Reprise keeps them with your other logins, and signing out of YouTube "
+            "Music revokes them. YouTube Music access is unofficial and may go against its terms of service.")
+    rate = 2.0
+
+    def __init__(self, headers: str = "", tokens: dict | None = None):
+        import ytmusicapi
+
+        if not headers.strip():
+            raise LookupError("YouTube Music needs its request headers again")
+        if "sapisidhash" not in headers.lower() or "cookie" not in headers.lower():
+            raise ValueError("These headers are not from a signed-in YouTube Music request. In the Network tab, "
+                             "pick a request named browse while signed in: its headers include "
+                             "\"authorization: SAPISIDHASH ...\" and a cookie.")
+        self.pacer = Pacer(self.rate)
+        auth = ytmusicapi.setup(headers_raw=headers)  # validates the headers and builds the login
+        self.c = ytmusicapi.YTMusic(auth, requests_session=_paced_session(self.pacer))
+
+    def tokens(self) -> dict:
+        return {}  # the headers are the login; they are kept as a secret
+
+    # Library
+
+    def playlists(self) -> list[Playlist]:
+        out = []
+        for p in self.c.get_library_playlists(limit=None):
+            if p.get("playlistId") in ("LM", "SE"):  # Liked music and Episodes are listed separately
+                continue
+            count = str(p.get("count") or "").replace(",", "")
+            out.append(Playlist(p["playlistId"], p.get("title") or p["playlistId"],
+                                int(count) if count.isdigit() else None))
+        return out
+
+    def playlist(self, playlist_id: str) -> Playlist:
+        p = self.c.get_playlist(playlist_id, limit=1)
+        return Playlist(playlist_id, p.get("title") or "", p.get("trackCount"), p.get("description") or "")
+
+    def playlist_tracks(self, playlist_id: str) -> list[Track]:
+        if playlist_id == LIKED:
+            items = self.c.get_liked_songs(limit=BIG).get("tracks", [])
+        else:
+            items = self.c.get_playlist(playlist_id, limit=None).get("tracks", [])
+        return _some(map(parse_track, items))
+
+    def saved_albums(self) -> list[Album]:
+        return _some(map(parse_album, self.c.get_library_albums(limit=BIG)))
+
+    def followed_artists(self) -> list[Artist]:
+        return _some(map(parse_artist, self.c.get_library_subscriptions(limit=BIG)))
+
+    # Catalog
+
+    def by_isrc(self, isrc: str) -> list[Track]:
+        return []  # YouTube Music has no ISRC codes: matching goes through search
+
+    def search(self, query: str) -> list[Track]:
+        return _some(map(parse_track, self.c.search(query, filter="songs", limit=10)))
+
+    def by_upc(self, upc: str) -> list[Album]:
+        return []
+
+    def search_albums(self, query: str) -> list[Album]:
+        return _some(map(parse_album, self.c.search(query, filter="albums", limit=10)))
+
+    def search_artists(self, query: str) -> list[Artist]:
+        return _some(map(parse_artist, self.c.search(query, filter="artists", limit=10)))
+
+    def artist_albums(self, artist_id: str) -> list[str]:
+        a = self.c.get_artist(artist_id)
+        return [r.get("title") or "" for key in ("albums", "singles") for r in (a.get(key) or {}).get("results", [])]
+
+    def artist_tracks(self, artist_id: str, name: str) -> list[Track]:
+        return _some(map(parse_track, (self.c.get_artist(artist_id).get("songs") or {}).get("results", [])))
+
+    # Writes
+
+    def create_playlist(self, name: str, description: str) -> str:
+        result = self.c.create_playlist(name, description or "", privacy_status="PRIVATE")
+        if not isinstance(result, str):
+            raise RuntimeError(f"YouTube Music did not create the playlist: {result}")
+        return result
+
+    def add_tracks(self, playlist_id: str, track_ids: list[str]) -> None:
+        if playlist_id == LIKED:
+            from ytmusicapi.models.content.enums import LikeStatus
+
+            for video_id in track_ids:  # one request per song: YouTube Music has no bulk like
+                self.c.rate_song(video_id, LikeStatus.LIKE)
+            return
+        for k in range(0, len(track_ids), 50):
+            self.c.add_playlist_items(playlist_id, track_ids[k:k + 50], duplicates=False)
+
+    def save_albums(self, ids: list[str]) -> None:
+        from ytmusicapi.models.content.enums import LikeStatus
+
+        for browse_id in ids:  # an album is saved by liking its audio playlist
+            playlist = self.c.get_album(browse_id).get("audioPlaylistId")
+            if playlist:
+                self.c.rate_playlist(playlist, LikeStatus.LIKE)
+
+    def follow_artists(self, ids: list[str]) -> None:
+        for k in range(0, len(ids), 50):
+            self.c.subscribe_artists(ids[k:k + 50])
+
+    def delete_playlist(self, playlist_id: str) -> None:
+        self.c.delete_playlist(playlist_id)

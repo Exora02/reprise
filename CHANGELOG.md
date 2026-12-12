@@ -2,6 +2,18 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.3.0 (2026-12-12)
+
+### Added
+- YouTube Music: playlists, liked songs, saved albums and subscribed artists, both ways. No ISRC there, so matching uses title, artists, length and album.
+- "Add all ready": add every matched transfer in one click.
+- Requests sent to each service today, on the home page.
+- An artist's tracks and albums are kept a week, so re-runs spare request quotas.
+
+### Fixed
+- A recording reaching the same destination from two sources (liked on Qobuz and on Spotify) is added once, even when the two matched different copies of it.
+- Adding to a destination is no longer refused while the source service is paused.
+
 ## 0.2.0 (2026-12-12)
 
 First version tested on real accounts (Spotify, TIDAL, Qobuz).

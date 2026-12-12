@@ -21,7 +21,7 @@
 
 ---
 
-Reprise moves your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL** and **Qobuz**. It runs on your computer, has no track limit, and is built around two rules:
+Reprise moves your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL**, **Qobuz** and **YouTube Music**. It runs on your computer, has no track limit, and is built around two rules:
 
 1. **Never add the wrong song.** If a track has no real equivalent, Reprise says so. It does not quietly swap in the closest title. When it is not sure, it asks you.
 2. **Always pick the best version.** When a recording exists several times on the destination, Reprise takes the one available in your country, with your explicit or clean preference, at the highest quality, from the original album rather than a compilation.
@@ -91,18 +91,23 @@ Your answers are stored and reused, so Reprise never asks the same question twic
 
 ## What moves
 
-|  | Spotify | TIDAL | Qobuz |
-|---|:---:|:---:|:---:|
-| Playlists, in order | read, write | read, write | read, write |
-| Liked songs | read, write | read, write | read, write |
-| Saved albums | read, write | read, write | read, write |
-| Followed artists | read, write | read, write | read, write |
-| Playlist description | copied | copied | copied |
-| Playlist cover | copied | copied | not possible, Qobuz builds its own |
-| Audio quality shown | not in the API | Lossless, Hi-Res, Atmos | exact bit depth and sample rate |
-| API | official | official | unofficial (web player) |
+|  | Spotify | TIDAL | Qobuz | YouTube Music |
+|---|:---:|:---:|:---:|:---:|
+| Playlists, in order | read, write | read, write | read, write | read, write |
+| Liked songs | read, write | read, write | read, write | read, write |
+| Saved albums | read, write | read, write | read, write | read, write |
+| Followed artists | read, write | read, write | read, write | read, write (subscriptions) |
+| Playlist description | copied | copied | copied | copied |
+| Playlist cover | copied | copied | not possible, Qobuz builds its own | not possible |
+| Audio quality shown | not in the API | Lossless, Hi-Res, Atmos | exact bit depth and sample rate | one quality for all |
+| ISRC codes | yes | yes | yes | no: matched by title, artists, length |
+| API | official | official | unofficial (web player) | unofficial ([ytmusicapi](https://github.com/sigma67/ytmusicapi)) |
 
-Requests are paced per service, so rate limits are rarely hit. When a service still says "too many requests", Reprise waits as long as it is told, halves its pace, then speeds up again slowly.
+YouTube Music has no ISRC codes, so tracks to or from it are matched by title, artists, length and album. Expect a few more items to check. Search keeps official songs, not music videos or uploads.
+
+Requests are paced per service, so rate limits are rarely hit, and the home page shows how many each service received today. When a service says "too many requests", Reprise waits as told (up to a minute), halves its pace, then speeds up again slowly. When it asks for a longer wait, as Spotify does once an app's daily quota is used up, Reprise pauses that service until then and says when. Answers that rarely change (an artist's tracks and albums) are kept a week, so re-running a transfer costs few requests.
+
+If a song reaches the same destination twice (liked on Qobuz and on Spotify, say), it is added once: Reprise skips what is already there, by id and by ISRC.
 
 ## Install
 
@@ -137,6 +142,17 @@ Since February 2026, apps in Development Mode need a Premium account owner and a
 1. Create an app at [developer.tidal.com/dashboard](https://developer.tidal.com/dashboard).
 2. Add the redirect URI `http://127.0.0.1:8765/callback` and enable the playlists, collection, search and user scopes.
 3. Paste the **Client ID** in Reprise and log in. The client secret is not needed.
+</details>
+
+<details>
+<summary><b>YouTube Music</b></summary>
+
+1. Open music.youtube.com, signed in.
+2. Open the developer tools (F12), Network tab, then click Library in the page.
+3. Pick a request named `browse` and copy its request headers (Firefox: right click, Copy Request Headers; Chrome: Headers, Request Headers, view source).
+4. Paste them in Reprise.
+
+These headers are your Google session: Reprise keeps them with your other logins, and signing out of YouTube Music revokes them. The official YouTube API allows about 100 searches a day, too few for a library, so Reprise uses the unofficial access of [ytmusicapi](https://github.com/sigma67/ytmusicapi). It may break when YouTube changes, and may go against its terms of service.
 </details>
 
 <details>
@@ -176,7 +192,7 @@ src/reprise/
   musicbrainz.py other ISRCs of the same recording (opt-in)
   vault.py       system keychain for logins
   transfer.py    dry run, review, apply, sync
-  providers/     Spotify, TIDAL and Qobuz adapters, request pacing
+  providers/     Spotify, TIDAL, Qobuz and YouTube Music adapters, request pacing
   web.py         local web interface
 tests/           golden matching cases, adapters, end-to-end with fake services
 ```
@@ -185,6 +201,6 @@ The roadmap is in [PLAN.md](PLAN.md).
 
 ## Credits and license
 
-Reprise talks to the services through [Minim](https://github.com/bbye98/minim) by Benjamin Ye.
+Reprise talks to the services through [Minim](https://github.com/bbye98/minim) by Benjamin Ye, and to YouTube Music through [ytmusicapi](https://github.com/sigma67/ytmusicapi) by sigma67.
 
-Released under the [GPL-3.0](LICENSE) or later. Reprise is not affiliated with Spotify, TIDAL or Qobuz.
+Released under the [GPL-3.0](LICENSE) or later. Reprise is not affiliated with Spotify, TIDAL, Qobuz or YouTube.
