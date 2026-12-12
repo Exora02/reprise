@@ -47,6 +47,8 @@
 
 - [x] Replace Minim with Reprise's own client (0.4.0)
 - [ ] Publish on PyPI: the release workflow is ready; needs the pending publisher on pypi.org, then a GitHub Release
+- [x] Standalone apps for Windows, macOS and Linux, built by GitHub Actions (0.8.0)
+- [ ] Intel Mac build, and signed apps (paid certificates) if warnings become a problem
 
 ## M4: reach
 

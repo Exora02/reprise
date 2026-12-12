@@ -111,14 +111,34 @@ If a song reaches the same destination twice (liked on Qobuz and on Spotify, say
 
 ## Install
 
-Requires Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
+### The app
+
+Download the file for your system from the [latest release](https://github.com/Exora02/reprise/releases/latest) and open it. No Python needed.
+
+| System | File |
+|---|---|
+| Windows | `reprise-<version>-windows-x64.exe` |
+| macOS (Apple silicon) | `reprise-<version>-macos-arm64.zip`, then open `reprise` inside |
+| Linux | `reprise-<version>-linux-x64.tar.gz`, then run `./reprise` |
+
+Your browser opens Reprise. Keep its small window open while you use it; close the window (or press Ctrl+C in it) to stop Reprise.
+
+The apps are not signed with a paid certificate, so the first launch shows a warning:
+- **Windows** ("Windows protected your PC"): click More info, then Run anyway.
+- **macOS** ("cannot be opened"): right click the file, Open, then Open again. Or System Settings, Privacy & Security, Open Anyway.
+
+### With Python
+
+With [uv](https://docs.astral.sh/uv/) installed:
 
 ```sh
-uv tool install git+https://github.com/Exora02/reprise
-reprise
+uvx reprise-music          # run the latest version
+uv tool install reprise-music && reprise   # or install it
 ```
 
-Your browser opens http://127.0.0.1:8765. To run from a clone instead: `uv sync && uv run reprise`.
+The development version: `uv tool install git+https://github.com/Exora02/reprise`. From a clone: `uv sync && uv run reprise`.
+
+Reprise opens http://127.0.0.1:8765. Your data stays on your computer: `~/.local/share/reprise` on Linux, `%LOCALAPPDATA%\Reprise` on Windows, `~/Library/Application Support/Reprise` on macOS, or `$REPRISE_HOME`.
 
 ## Connect your services
 
@@ -170,7 +190,7 @@ Qobuz has no public API, so Reprise uses the web player's access. It can break w
 - Nothing is written to a service before you press Add.
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
 - Logins (service tokens) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Reprise never sees your Qobuz password: you sign in on qobuz.com.
-- Reprise's own data (transfers, remembered answers, settings) lives in `~/.local/share/reprise/reprise.db`, or in `$REPRISE_HOME`.
+- Reprise's own data (transfers, remembered answers, settings) lives in `reprise.db`, in the data folder listed under Install.
 - Besides the services you connect, Reprise only contacts MusicBrainz, and only with ISRC codes (which identify recordings, not you). You can turn it off in Settings.
 
 ## Status

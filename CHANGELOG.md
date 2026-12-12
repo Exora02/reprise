@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.8.0 (2026-12-12)
+
+### Added
+- Standalone apps for Windows, macOS (Apple silicon) and Linux: download, open, done. No Python needed. Built and smoke-tested by GitHub Actions and attached to each GitHub Release.
+- Releases also publish the Python package on PyPI (`uvx reprise-music`).
+
+### Changed
+- On Windows and macOS, a new install keeps its data in the system's usual app folder. An existing `~/.local/share/reprise` keeps being used.
+
 ## 0.7.0 (2026-12-12)
 
 ### Added
