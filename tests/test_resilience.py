@@ -112,3 +112,16 @@ def test_old_database_gets_the_new_columns(tmp_path):
     store = Store(path)
     cols = {r[1] for r in store.db.execute("PRAGMA table_info(items)")}
     assert "note" in cols and {"notes", "meta"} <= {r[1] for r in store.db.execute("PRAGMA table_info(jobs)")}
+
+
+def test_busy_port_is_detected_before_opening_the_browser():
+    import socket
+
+    from reprise.cli import port_free
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert port_free(port) is False
+    assert port_free(port) is True
