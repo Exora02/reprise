@@ -35,7 +35,7 @@
     {%- if model %} Learned from {{ model.answers }} answers. Scores move by 0.15 at most.
     {%- else %} Starts after {{ minimum }} answers with both picks and refusals ({{ answers }} so far).{% endif %}</span></span>
     <input type="checkbox" name="learn" {% if prefs.learn %}checked{% endif %} style="justify-self:end"></label>
-  <label class="set tick"><span><span class="t">Ask MusicBrainz</span><span class="s">Finds a track under the other ISRC codes of the same recording (remasters, reissues). Sends ISRC codes to musicbrainz.org.</span></span>
+  <label class="set tick"><span><span class="t">Ask MusicBrainz</span><span class="s">When the exact code finds nothing, looks for the other codes of the same recording (remasters, reissues). Sends only ISRC codes to musicbrainz.org, a non-profit music database.</span></span>
     <input type="checkbox" name="musicbrainz" {% if prefs.musicbrainz %}checked{% endif %} style="justify-self:end"></label>
 
   <h2>Certainty</h2>

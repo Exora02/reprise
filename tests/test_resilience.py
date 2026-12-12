@@ -25,20 +25,31 @@ def tidal_with(handler):
     return t
 
 
-def test_tidal_isrc_lookup_sends_the_filter_and_search_encodes_the_query():
+def test_tidal_isrc_lookup_and_search_use_the_current_api():
     seen = []
 
     def handler(request):
         seen.append(request.url)
+        if request.url.path == "/v2/searchResults":
+            kind = request.url.params["include"]
+            return httpx.Response(200, json={
+                "data": [{"id": "opaque", "type": "searchResults", "relationships": {
+                    kind: {"data": [{"id": "7", "type": kind}, {"id": "9", "type": kind}]}}}],
+                "included": [{"id": "9", "type": "artists", "attributes": {"name": "Silence"}},
+                             {"id": "7", "type": "artists", "attributes": {"name": "Silence"}}]})
         return httpx.Response(200, json={"data": [], "included": []})
 
     t = tidal_with(handler)
     t.by_isrc(" usrc17607839 ")
     assert seen[-1].path == "/v2/tracks" and seen[-1].params["filter[isrc]"] == "USRC17607839"
-    t.search_artists("AC/DC")
-    assert seen[-1].raw_path.decode().startswith("/v2/searchResults/AC%2FDC/relationships/artists")
-    t.search_albums("What?")
-    assert "/searchResults/What%3F/" in seen[-1].raw_path.decode()
+
+    artists = t.search_artists("Rêve Lucide / Silence")
+    search = next(u for u in seen if u.path == "/v2/searchResults")
+    assert search.params["filter[query]"] == "Rêve Lucide / Silence" and search.params["countryCode"] == "BE"
+    assert [a.id for a in artists] == ["7", "9"]  # TIDAL's relevance order
+
+    t.search("Sweaters Ivan B")
+    assert seen[-1].path == "/v2/tracks" and seen[-1].params.get_list("filter[id]") == ["7", "9"]  # hydrated by id
 
 
 class Flaky:
@@ -125,3 +136,49 @@ def test_busy_port_is_detected_before_opening_the_browser():
         port = s.getsockname()[1]
         assert port_free(port) is False
     assert port_free(port) is True
+
+
+def test_stop_interrupted_jobs_and_history(tmp_path):
+    from starlette.testclient import TestClient
+
+    from reprise.web import build
+    from test_transfer import Dst, Src
+
+    store = Store(tmp_path / "t.db")
+    stale = store.create_job("src", "p", "Left running", "dst")
+    store.update_job(stale, state="planning")
+    c = TestClient(build(store, {"src": Src, "dst": Dst}), base_url="http://127.0.0.1:8765")  # a restart
+    assert store.job(stale)["state"] == "interrupted"
+    assert "Start again" in c.get(f"/jobs/{stale}").text
+
+    # Stop: a waiting job stops at once, a running one at its next step.
+    waiting = store.create_job("src", "q", "Waiting", "dst")
+    store.update_job(waiting, state="queued")
+    c.post(f"/jobs/{waiting}/stop")
+    assert store.job(waiting)["state"] == "stopped"
+    running = store.create_job("src", "r", "Running", "dst")
+    store.update_job(running, state="planning")
+    c.post(f"/jobs/{running}/stop")
+    assert store.job(running)["state"] == "stopping"
+    try:
+        transfer.plan(store, running, Source(3), Flaky())
+        raise AssertionError("should have stopped")
+    except transfer.StoppedByYou:
+        pass
+
+    # Remove from history, from the list.
+    assert "Remove from history" in c.get(f"/jobs/{stale}").text
+    c.post(f"/jobs/{stale}/delete")
+    assert store.job(stale) is None and "Left running" not in c.get("/").text
+
+
+def test_quit_only_from_reprise_itself(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+
+    from reprise import web
+
+    exits = []
+    monkeypatch.setattr(web.threading, "Timer", lambda delay, fn, args: type("T", (), {"start": lambda s: exits.append(args)})())
+    c = TestClient(web.build(Store(tmp_path / "t.db"), {}), base_url="http://127.0.0.1:8765")
+    assert c.post("/quit", headers={"origin": "https://evil.example"}).status_code == 403 and exits == []
+    assert c.post("/quit").status_code == 200 and exits == [(0,)]

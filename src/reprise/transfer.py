@@ -82,6 +82,20 @@ class Stopped(RuntimeError):
     """The job stopped on purpose; the message says why and what to do."""
 
 
+class StoppedByYou(Stopped):
+    pass
+
+
+RUNNING = ("queued", "planning", "adding", "stopping")
+
+
+def _check(store: Store, job_id: int) -> None:
+    """Called between steps: stop when you pressed Stop or removed the transfer."""
+    job = store.job(job_id)
+    if job is None or job["state"] == "stopping":
+        raise StoppedByYou("Stopped by you.")
+
+
 def _attempt(match, item: Item, dst: Provider, errors: list[str]) -> tuple[Match, str | None]:
     """Match one item. A failure is recorded on the item instead of ending the transfer."""
     try:
@@ -141,9 +155,11 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
         info = src.playlist(job["src_playlist"])
         store.update_job(job_id, meta=json.dumps({"description": info.description, "covers": info.covers}))
     items = _list(src, job["src_playlist"])
+    _check(store, job_id)  # a Stop pressed while the source list was loading
     store.update_job(job_id, state="planning", total=len(items), done=0, error=None)
     match, errors = _matcher(store, src, dst), []
     for pos, item in enumerate(items):
+        _check(store, job_id)
         mem = store.remembered(item, dst.name)
         if mem:
             m, by = mem
@@ -165,9 +181,11 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
 def recheck(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
     """Search again for items that were missing or uncertain (catalogs change)."""
     todo = [i for i in store.items(job_id) if i["status"] != "matched" and i["decided_by"] in ("auto", "error")]
+    _check(store, job_id)
     store.update_job(job_id, state="planning", total=len(todo), done=0, error=None)
     match, errors = _matcher(store, src, dst), []
     for n, it in enumerate(todo, 1):
+        _check(store, job_id)
         m, error = _attempt(match, it["src"], dst, errors)
         if error:
             store.put_item(job_id, it["pos"], it["src"], m, "error", error)
@@ -204,6 +222,7 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
     target, created, fresh = job["dst_playlist"], bool(job["created_playlist"]), False
     if job["src_playlist"] in LIBRARY:
         target = job["src_playlist"]
+    _check(store, job_id)
     store.update_job(job_id, state="adding", total=len(ids), done=0, error=None)
     if target:
         existing = {x.id for x in _list(dst, target)}
@@ -213,7 +232,8 @@ def apply(store: Store, job_id: int, dst: Provider) -> int:
         target = dst.create_playlist(job["name"], description)
         created = fresh = True
     store.update_job(job_id, dst_playlist=target, created_playlist=int(created), total=len(ids))
-    for k in range(0, len(ids), 100):  # in steps, so the page can show progress
+    for k in range(0, len(ids), 100):  # in steps, so the page can show progress and Stop works
+        _check(store, job_id)
         _add(dst, target, ids[k:k + 100])
         store.update_job(job_id, done=min(k + 100, len(ids)))
     if fresh:

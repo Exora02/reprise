@@ -24,18 +24,22 @@
 {% if jobs %}
 <h2>History</h2>
 <div class="rows">
+  {% set label = {"queued": "waiting", "planning": "matching", "adding": "adding", "stopping": "stopping", "review": "to check",
+                  "applied": "added", "failed": "failed", "undone": "playlist deleted", "interrupted": "interrupted", "stopped": "stopped"} %}
   {% for j, c in jobs %}
-  <a href="/jobs/{{ j.id }}">
-    <span class="grow">
+  <div>
+    <a href="/jobs/{{ j.id }}" class="grow" style="text-decoration:none">
       <span class="t">{{ j.name }}</span>
-      <span class="s">{{ providers[j.src].label }} to {{ providers[j.dst].label }}{% set label = {"queued": "waiting", "planning": "matching", "adding": "adding", "review": "to check", "applied": "added", "failed": "failed", "undone": "playlist deleted"} %}{% if label[j.state] %} · {{ label[j.state] }}{% endif %}</span>
-    </span>
+      <span class="s">{{ providers[j.src].label }} to {{ providers[j.dst].label }}{% if label[j.state] %} · {{ label[j.state] }}{% endif %}</span>
+    </a>
     <span class="end mono num">
       <span class="st matched">{{ c.matched or 0 }} ✓</span>
       {% if c.review %}&nbsp; <span class="st review">{{ c.review }} ?</span>{% endif %}
       {% if c.missing %}&nbsp; <span class="st missing">{{ c.missing }} ×</span>{% endif %}
     </span>
-  </a>
+    <form class="inline" method="post" action="/jobs/{{ j.id }}/delete" onsubmit="return confirm('Remove this transfer from your history? Nothing is deleted on the services.')">
+      <button class="link" style="font-size:13px" aria-label="Remove {{ j.name }} from history">Remove</button></form>
+  </div>
   {% endfor %}
 </div>
 {% endif %}

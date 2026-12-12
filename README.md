@@ -87,7 +87,7 @@ Your answers are stored and reused, so Reprise never asks the same question twic
 
 - **Learning from your answers.** After 20 answers, a small model learns from what you picked and what you refused (for example, that you always accept a same-title, same-artist track whose length is unknown). It can move a score by 0.15 at most: it sharpens the rules, it never overrides a refusal or an ISRC match. Runs locally; you can turn it off.
 - **Other scripts.** *Группа крови* by Кино and *Gruppa krovi* by Kino are recognized as the same song through transliteration and sent to you to confirm. Transliteration is only used between two different scripts, never within one, where it would merge different words that sound alike.
-- **MusicBrainz (opt-in).** Labels often give a remaster or a reissue a new ISRC. With this setting on, Reprise asks [MusicBrainz](https://musicbrainz.org) for the other ISRCs of the same recording and can still find the exact track. Answers are cached and requests stay under MusicBrainz's limit of one per second.
+- **MusicBrainz.** Labels often give a remaster or a reissue a new ISRC. When the exact ISRC finds nothing, Reprise asks [MusicBrainz](https://musicbrainz.org), a non-profit open music database, for the other ISRCs of the same recording, and can still find the exact track. Answers are cached and requests stay under MusicBrainz's limit of one per second. On by default; one checkbox in Settings turns it off.
 
 ## What moves
 
@@ -155,7 +155,7 @@ Qobuz has no public API, so Reprise uses the web player's access. It can break w
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
 - Logins (service tokens) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Reprise never sees your Qobuz password: you sign in on qobuz.com.
 - Reprise's own data (transfers, remembered answers, settings) lives in `~/.local/share/reprise/reprise.db`, or in `$REPRISE_HOME`.
-- The only other site Reprise contacts is MusicBrainz, and only if you turn it on. It then receives ISRC codes, nothing else.
+- Besides the services you connect, Reprise only contacts MusicBrainz, and only with ISRC codes (which identify recordings, not you). You can turn it off in Settings.
 
 ## Status
 

@@ -130,6 +130,10 @@ class Store:
     def jobs(self) -> list[sqlite3.Row]:
         return self._exec("SELECT * FROM jobs ORDER BY id DESC")
 
+    def interrupt_running(self) -> None:
+        """At startup: jobs that were running when Reprise stopped will never finish on their own."""
+        self._exec("UPDATE jobs SET state = 'interrupted' WHERE state IN ('queued', 'planning', 'adding', 'stopping')")
+
     def update_job(self, job_id: int, **fields) -> None:
         cols = ", ".join(f"{k} = ?" for k in fields)
         self._exec(f"UPDATE jobs SET {cols} WHERE id = ?", (*fields.values(), job_id))

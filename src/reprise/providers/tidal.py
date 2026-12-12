@@ -4,7 +4,6 @@ import base64
 import hashlib
 import re
 from datetime import datetime
-from urllib.parse import quote
 
 import httpx
 
@@ -113,11 +112,6 @@ def parse_playlist(resp: dict) -> Playlist:
     covers = tuple((f["href"], (f.get("meta") or {}).get("width", 0))
                    for _, art in doc.related(d, "coverArt") for f in art.get("files", []) if f.get("href"))
     return Playlist(str(d["id"]), a.get("name", ""), a.get("numberOfItems"), a.get("description") or "", covers)
-
-
-def _q(query: str) -> str:
-    """Search text goes into the URL path (searchResults/<query>), so encode it fully: "AC/DC", "What?"."""
-    return quote(query.strip(), safe="").replace(".", "%2E") or "%20"
 
 
 def _next(resp: dict) -> str | None:
@@ -242,18 +236,33 @@ class Tidal(BrowserLogin):
         return parse_tracks(self.c.tracks._get_resources(
             "tracks", None, expand=["albums", "artists"], params={"filter[isrc]": isrc.strip().upper()}))
 
+    def _search(self, query: str, kind: str) -> tuple[list[str], dict]:
+        """TIDAL search: GET /searchResults?filter[query]=... returns result resources whose relationships
+        list the matching ids. (Minim still uses the query as a path id, which TIDAL rejects with
+        INVALID_RESOURCE_ID.) Returns (ids in relevance order, the raw document for included resources)."""
+        params = {"filter[query]": query.strip(), "include": kind}
+        self.c._resolve_country_code(None, params)
+        doc = self.c._request("GET", "searchResults", params=params).json()
+        data = doc.get("data") or []
+        ids = [r["id"] for d in (data if isinstance(data, list) else [data])
+               for r in d.get("relationships", {}).get(kind, {}).get("data", []) if r.get("type") == kind]
+        return list(dict.fromkeys(str(i) for i in ids))[:10], doc
+
     def search(self, query: str) -> list[Track]:
-        return self._tracks(self._ids(self.c.search.search_tracks(_q(query)), "tracks")[:10])
+        return self._tracks(self._search(query, "tracks")[0])
 
     def by_upc(self, upc: str) -> list[Album]:
         codes = list(dict.fromkeys([upc, upc.lstrip("0"), upc.zfill(13)]))
         return parse_albums(self.c.albums.get_albums(barcodes=codes, expand=["artists"]))
 
     def search_albums(self, query: str) -> list[Album]:
-        return self._albums(self._ids(self.c.search.search_albums(_q(query)), "albums")[:10])
+        return self._albums(self._search(query, "albums")[0])
 
     def search_artists(self, query: str) -> list[Artist]:
-        return parse_artists(self.c.search.search_artists(_q(query), include_metadata=True))[:10]
+        ids, doc = self._search(query, "artists")
+        found = {a.id: a for a in parse_artists({"data": [{"id": i, "type": "artists"} for i in ids],
+                                                 "included": doc.get("included", [])})}
+        return [found[i] for i in ids if i in found]
 
     def artist_albums(self, artist_id: str) -> list[str]:
         doc = _Doc(self.c.artists.get_artist_albums(artist_id, include_metadata=True))

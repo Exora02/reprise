@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import queue
 import threading
 import traceback
@@ -57,13 +58,20 @@ class App:
         self.errors: dict[str, str] = {}
         self.pending: dict[str, tuple] = {}  # OAuth state -> (service, form fields, code verifier, redirect URI)
         self.jobs: queue.Queue = queue.Queue()
+        store.interrupt_running()
         threading.Thread(target=self._worker, daemon=True).start()
 
     def _worker(self) -> None:
         while True:
             job_id, fn = self.jobs.get()
+            job = self.store.job(job_id)
+            if job is None or job["state"] == "stopped":  # removed or stopped while waiting
+                continue
             try:
                 fn()
+            except transfer.StoppedByYou:
+                if self.store.job(job_id):
+                    self.store.update_job(job_id, state="stopped", error=None)
             except Exception as e:  # shown on the job page; the worker keeps running
                 traceback.print_exc()
                 self.store.update_job(job_id, state="failed", error=f"{type(e).__name__}: {e}")
@@ -211,9 +219,15 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
     def action(request: Request):
         job_id, what = request.path_params["id"], request.path_params["action"]
         j = st.job(job_id)
-        if what == "delete":
+        if j is None:
+            return back("/")
+        if what == "delete":  # a running job notices it is gone at its next step and stops
             st.delete_job(job_id)
             return back("/")
+        if what == "stop":
+            if j["state"] in transfer.RUNNING:
+                st.update_job(job_id, state="stopped" if j["state"] == "queued" else "stopping")
+            return back(f"/jobs/{job_id}")
         dst = lambda: app.client(j["dst"])  # noqa: E731
         fn = {
             "apply": lambda: transfer.apply(st, job_id, dst()),
@@ -223,6 +237,11 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         }[what]
         app.submit(job_id, fn)
         return back(f"/jobs/{job_id}")
+
+    def quit_(request: Request):
+        """Lets a newly started Reprise replace this one (see cli.py). Only local, same-site requests get here."""
+        threading.Timer(0.3, os._exit, (0,)).start()  # every database write is already committed
+        return PlainTextResponse("bye")
 
     def report(request: Request):
         job_id = request.path_params["id"]
@@ -257,4 +276,5 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/jobs/{id:int}/report.csv", report),
         Route("/jobs/{id:int}/{action:str}", action, methods=["POST"]),
         Route("/settings", settings, methods=["GET", "POST"]),
+        Route("/quit", quit_, methods=["POST"]),
     ]))

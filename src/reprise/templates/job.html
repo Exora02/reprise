@@ -1,5 +1,7 @@
 {% extends "base.html" %}
-{% block head %}{% if job.state in ["queued", "planning", "adding"] %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% set running = job.state in ["queued", "planning", "adding", "stopping"] %}
+{% set done = job.state in ["ready", "review", "applied", "failed", "interrupted", "stopped"] %}
+{% block head %}{% if running %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
 {% set glyph = {"matched": "✓", "review": "?", "missing": "×"} %}
 {% set word = {"matched": "matched", "review": "to check", "missing": "missing"} %}
 {% block body %}
@@ -10,8 +12,14 @@
   <p class="lede mono num">matching {{ job.done }} of {{ job.total or "…" }}</p>
 {% elif job.state == "adding" %}
   <p class="lede mono num">{% if job.total and job.done %}adding {{ job.done }} of {{ job.total }} to {{ providers[job.dst].label | lower }}{% else %}checking what is already on {{ providers[job.dst].label | lower }}{% endif %}</p>
+{% elif job.state == "stopping" %}
+  <p class="lede">Stopping after the current step…</p>
 {% elif job.state == "applied" %}
   <p class="lede">Done. Reprise added the matched items to {{ providers[job.dst].label }}.</p>
+{% elif job.state == "interrupted" %}
+  <p class="lede">Interrupted: Reprise was closed before this transfer finished. Start again to resume; answers and matches already found are kept.</p>
+{% elif job.state == "stopped" %}
+  <p class="lede">Stopped. Start again to resume; matches already found are kept.</p>
 {% endif %}
 {% if job.error %}<p class="error" style="margin-top:12px">{{ job.error }}</p>{% endif %}
 {% if job.notes %}<p class="note">{{ job.notes }}</p>{% endif %}
@@ -37,28 +45,31 @@
   }
 </style>
 
-{% if job.state not in ["queued", "planning", "adding"] %}
 <div style="display:flex;gap:12px;flex-wrap:wrap">
-  {% if counts.review %}<a class="btn go" href="/jobs/{{ job.id }}/review">Check {{ counts.review }} uncertain</a>{% endif %}
-  {% if job.state in ["ready", "review", "applied", "failed"] %}
+  {% if running %}
+    {% if job.state != "stopping" %}<form class="inline" method="post" action="/jobs/{{ job.id }}/stop"><button class="btn">Stop</button></form>{% endif %}
+  {% elif job.state in ["interrupted", "stopped", "failed"] %}
+    <form class="inline" method="post" action="/jobs/{{ job.id }}/replan"><button class="btn go">Start again</button></form>
+  {% endif %}
+  {% if done and counts.review %}<a class="btn {% if job.state not in ['interrupted', 'stopped', 'failed'] %}go{% endif %}" href="/jobs/{{ job.id }}/review">Check {{ counts.review }} uncertain</a>{% endif %}
+  {% if job.state in ["ready", "review", "applied"] %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/apply">
     <button class="btn {% if not counts.review and job.state != 'applied' %}go{% endif %}">
       {% if job.state == "applied" or job.dst_playlist %}Add new items{% else %}Add {{ counts.matched or 0 }} to {{ providers[job.dst].label }}{% endif %}</button></form>
   {% endif %}
 </div>
-{% if counts.review and job.state != "applied" %}<p class="note">Items to check are left out until you decide.</p>{% endif %}
+{% if done and counts.review and job.state != "applied" %}<p class="note">Items to check are left out until you decide.</p>{% endif %}
 <div class="links">
-  {% if job.state in ["ready", "review", "applied", "failed"] %}
+  {% if job.state in ["ready", "review", "applied"] %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/recheck"><button class="link">Search missing again</button></form>
   <form class="inline" method="post" action="/jobs/{{ job.id }}/replan"><button class="link">Sync with source</button></form>
   {% endif %}
-  <a class="link" href="/jobs/{{ job.id }}/report.csv">CSV report</a>
+  {% if not running %}<a class="link" href="/jobs/{{ job.id }}/report.csv">CSV report</a>{% endif %}
   {% if job.state == "applied" and job.created_playlist %}
   <form class="inline" method="post" action="/jobs/{{ job.id }}/undo" onsubmit="return confirm('Delete the playlist Reprise created on {{ providers[job.dst].label }}?')"><button class="link">Delete created playlist</button></form>
   {% endif %}
-  <form class="inline" method="post" action="/jobs/{{ job.id }}/delete" onsubmit="return confirm('Forget this transfer? Nothing is deleted on the services.')"><button class="link">Forget</button></form>
+  <form class="inline" method="post" action="/jobs/{{ job.id }}/delete" onsubmit="return confirm('Remove this transfer from your history? Nothing is deleted on the services, and your answers are kept.')"><button class="link">Remove from history</button></form>
 </div>
-{% endif %}
 
 <h2>{% if status %}{{ word[status] | capitalize }} · <a href="/jobs/{{ job.id }}" class="dim" style="font-weight:400">show all</a>{% else %}Tracklist{% endif %}</h2>
 <div class="rows tl">

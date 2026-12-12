@@ -28,12 +28,12 @@
 - [ ] Report to Minim: `TIDALAPIClient._request` renews the token before every request (`if True or ...`). Reprise uses a subclass for now.
 - [ ] Report to Minim: Qobuz "password" flow fails since Qobuz retired user/login (401 "User authentication is required"). Reprise runs the qobuz.com OAuth login itself.
 - [ ] Report to Minim: TIDAL `tracks.get_tracks(isrcs=...)` builds `filter[isrc]` but never sends it (`params=params` missing). Reprise calls `_get_resources` itself.
-- [ ] Report to Minim: TIDAL search puts the raw query in the URL path, so "AC/DC" or "What?" fail with INVALID_RESOURCE_ID. Reprise encodes the query.
+- [ ] Report to Minim: TIDAL search uses the query as a path id; the current API wants GET /searchResults?filter[query]=... (INVALID_RESOURCE_ID otherwise). Reprise calls it directly.
 - [ ] Report to Minim: Spotify client rejects `http://127.0.0.1` redirect URIs, which Spotify allows for loopback. Reprise runs the login itself for now.
 
 ## M3: smarter matching
 
-- [x] MusicBrainz bridge (opt-in): ISRC to recording to other ISRCs, cached, 1 request per second
+- [x] MusicBrainz bridge (on by default): ISRC to recording to other ISRCs, cached, 1 request per second
 - [x] Learning from review answers: logistic regression on the score evidence, moves a score by 0.15 at most
 - [ ] Learning from more than answers: ISRC-confirmed pairs as positives, other search results as hard negatives; calibration report so 0.95 means 95%
 - [x] Transliteration between scripts (Cyrillic, kana, hangul...) for comparison and text search

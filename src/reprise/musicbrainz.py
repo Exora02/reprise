@@ -2,7 +2,8 @@
 
 Labels often give a remaster or a reissue a new ISRC. MusicBrainz groups those codes
 under one recording, so a track can still be found exactly when the destination only
-has the other code. Opt-in (Settings): it sends ISRC codes to musicbrainz.org.
+has the other code. Only asked when the exact ISRC finds nothing. On by default, off in Settings:
+it sends ISRC codes (which identify recordings, not you) to musicbrainz.org.
 Answers are cached, and requests stay under MusicBrainz's 1 per second rule.
 """
 

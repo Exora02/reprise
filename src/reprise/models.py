@@ -100,7 +100,7 @@ class Prefs:
     review_min: float = 0.6  # score at or above (and below auto_accept): ask the user
     dedupe: bool = True
     learn: bool = True  # adjust scores from your review answers
-    musicbrainz: bool = False  # ask MusicBrainz for other ISRCs of the same recording (sends ISRCs to musicbrainz.org)
+    musicbrainz: bool = True  # ask MusicBrainz for other ISRCs of the same recording (sends ISRCs to musicbrainz.org)
 
 
 Status = Literal["matched", "review", "missing"]
