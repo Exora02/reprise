@@ -25,6 +25,8 @@
 ## Upstream
 
 - [ ] Report to Minim: `add_playlist_cover_image` rejects images under 256 KB (inverted check) and sends raw bytes instead of base64. Reprise calls the endpoint directly for now.
+- [ ] Report to Minim: `TIDALAPIClient._request` renews the token before every request (`if True or ...`). Reprise uses a subclass for now.
+- [ ] Report to Minim: Spotify client rejects `http://127.0.0.1` redirect URIs, which Spotify allows for loopback. Reprise runs the login itself for now.
 
 ## M3: smarter matching
 
