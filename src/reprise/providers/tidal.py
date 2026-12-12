@@ -4,6 +4,7 @@ import base64
 import hashlib
 import re
 from datetime import datetime
+from urllib.parse import quote
 
 import httpx
 
@@ -112,6 +113,11 @@ def parse_playlist(resp: dict) -> Playlist:
     covers = tuple((f["href"], (f.get("meta") or {}).get("width", 0))
                    for _, art in doc.related(d, "coverArt") for f in art.get("files", []) if f.get("href"))
     return Playlist(str(d["id"]), a.get("name", ""), a.get("numberOfItems"), a.get("description") or "", covers)
+
+
+def _q(query: str) -> str:
+    """Search text goes into the URL path (searchResults/<query>), so encode it fully: "AC/DC", "What?"."""
+    return quote(query.strip(), safe="").replace(".", "%2E") or "%20"
 
 
 def _next(resp: dict) -> str | None:
@@ -231,20 +237,23 @@ class Tidal(BrowserLogin):
     # Catalog
 
     def by_isrc(self, isrc: str) -> list[Track]:
-        return parse_tracks(self.c.tracks.get_tracks(isrcs=isrc, expand=["albums", "artists"]))
+        # Minim's get_tracks builds filter[isrc] but never sends it (TIDAL answers "At least one filter is
+        # required"), so call the lower-level function with the filter, as its get_albums does.
+        return parse_tracks(self.c.tracks._get_resources(
+            "tracks", None, expand=["albums", "artists"], params={"filter[isrc]": isrc.strip().upper()}))
 
     def search(self, query: str) -> list[Track]:
-        return self._tracks(self._ids(self.c.search.search_tracks(query), "tracks")[:10])
+        return self._tracks(self._ids(self.c.search.search_tracks(_q(query)), "tracks")[:10])
 
     def by_upc(self, upc: str) -> list[Album]:
         codes = list(dict.fromkeys([upc, upc.lstrip("0"), upc.zfill(13)]))
         return parse_albums(self.c.albums.get_albums(barcodes=codes, expand=["artists"]))
 
     def search_albums(self, query: str) -> list[Album]:
-        return self._albums(self._ids(self.c.search.search_albums(query), "albums")[:10])
+        return self._albums(self._ids(self.c.search.search_albums(_q(query)), "albums")[:10])
 
     def search_artists(self, query: str) -> list[Artist]:
-        return parse_artists(self.c.search.search_artists(query, include_metadata=True))[:10]
+        return parse_artists(self.c.search.search_artists(_q(query), include_metadata=True))[:10]
 
     def artist_albums(self, artist_id: str) -> list[str]:
         doc = _Doc(self.c.artists.get_artist_albums(artist_id, include_metadata=True))

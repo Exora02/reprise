@@ -27,6 +27,8 @@
 - [ ] Report to Minim: `add_playlist_cover_image` rejects images under 256 KB (inverted check) and sends raw bytes instead of base64. Reprise calls the endpoint directly for now.
 - [ ] Report to Minim: `TIDALAPIClient._request` renews the token before every request (`if True or ...`). Reprise uses a subclass for now.
 - [ ] Report to Minim: Qobuz "password" flow fails since Qobuz retired user/login (401 "User authentication is required"). Reprise runs the qobuz.com OAuth login itself.
+- [ ] Report to Minim: TIDAL `tracks.get_tracks(isrcs=...)` builds `filter[isrc]` but never sends it (`params=params` missing). Reprise calls `_get_resources` itself.
+- [ ] Report to Minim: TIDAL search puts the raw query in the URL path, so "AC/DC" or "What?" fail with INVALID_RESOURCE_ID. Reprise encodes the query.
 - [ ] Report to Minim: Spotify client rejects `http://127.0.0.1` redirect URIs, which Spotify allows for loopback. Reprise runs the login itself for now.
 
 ## M3: smarter matching

@@ -74,7 +74,35 @@ def _matcher(store: Store, src: Provider, dst: Provider):
     return match
 
 
+STOP_AFTER = 5  # errors in a row before a job gives up
+REFUSED = ("401", "403", "429")  # the service refuses us: stop at once instead of insisting
+
+
+class Stopped(RuntimeError):
+    """The job stopped on purpose; the message says why and what to do."""
+
+
+def _attempt(match, item: Item, dst: Provider, errors: list[str]) -> tuple[Match, str | None]:
+    """Match one item. A failure is recorded on the item instead of ending the transfer."""
+    try:
+        m = match(item)
+    except Exception as e:
+        msg = f"{type(e).__name__}: {e}"
+        if str(e)[:3] in REFUSED:
+            raise Stopped(f"{dst.label} refused the request ({str(e)[:3]}), so Reprise stopped to avoid making it "
+                          f"worse. Wait a while, then use Sync with source. Details: {msg}") from e
+        errors.append(msg)
+        if len(errors) >= STOP_AFTER:
+            raise Stopped(f"Stopped after {STOP_AFTER} errors in a row. Last one: {msg}") from e
+        return Match("missing", None, []), msg
+    errors.clear()
+    return m, None
+
+
 def _finish_state(store: Store, job_id: int) -> str:
+    failed = sum(i["decided_by"] == "error" for i in store.items(job_id))
+    store.update_job(job_id, notes=f"{failed} item{'s' * (failed > 1)} could not be checked. "
+                                   "Use Search missing again." if failed else None)
     return "review" if store.counts(job_id).get("review") else "ready"
 
 
@@ -114,13 +142,18 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
         store.update_job(job_id, meta=json.dumps({"description": info.description, "covers": info.covers}))
     items = _list(src, job["src_playlist"])
     store.update_job(job_id, state="planning", total=len(items), done=0, error=None)
-    match = _matcher(store, src, dst)
+    match, errors = _matcher(store, src, dst), []
     for pos, item in enumerate(items):
         mem = store.remembered(item, dst.name)
         if mem:
             m, by = mem
         else:
-            m, by = match(item), "auto"
+            m, error = _attempt(match, item, dst, errors)
+            if error:
+                store.put_item(job_id, pos, item, m, "error", error)
+                store.update_job(job_id, done=pos + 1)
+                continue
+            by = "auto"
             item = m.source or item
             store.remember(item, dst.name, m, by)
             _learn(store, item, m)
@@ -131,11 +164,15 @@ def plan(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
 
 def recheck(store: Store, job_id: int, src: Provider, dst: Provider) -> None:
     """Search again for items that were missing or uncertain (catalogs change)."""
-    todo = [i for i in store.items(job_id) if i["status"] != "matched" and i["decided_by"] == "auto"]
+    todo = [i for i in store.items(job_id) if i["status"] != "matched" and i["decided_by"] in ("auto", "error")]
     store.update_job(job_id, state="planning", total=len(todo), done=0, error=None)
-    match = _matcher(store, src, dst)
+    match, errors = _matcher(store, src, dst), []
     for n, it in enumerate(todo, 1):
-        m = match(it["src"])
+        m, error = _attempt(match, it["src"], dst, errors)
+        if error:
+            store.put_item(job_id, it["pos"], it["src"], m, "error", error)
+            store.update_job(job_id, done=n)
+            continue
         store.remember(it["src"], dst.name, m, "auto")
         _learn(store, it["src"], m)
         store.put_item(job_id, it["pos"], it["src"], m, "auto")

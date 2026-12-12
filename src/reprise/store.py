@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS items (
   job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, pos INTEGER NOT NULL,
   src TEXT NOT NULL, status TEXT NOT NULL, best TEXT, candidates TEXT NOT NULL,
-  decided_by TEXT NOT NULL DEFAULT 'auto',
+  decided_by TEXT NOT NULL DEFAULT 'auto', note TEXT,
   PRIMARY KEY (job_id, pos)
 );
 -- One row per (source track, destination service): never ask the same question twice.
@@ -83,6 +83,10 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(_SCHEMA)
+        # Columns added after the first release: add them to existing databases.
+        for table, column in (("jobs", "notes"), ("jobs", "meta"), ("items", "note")):
+            if column not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
         self.lock = threading.Lock()
 
     def _exec(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
@@ -135,10 +139,11 @@ class Store:
 
     # items
 
-    def put_item(self, job_id: int, pos: int, src: Item, m: Match, decided_by: str) -> None:
+    def put_item(self, job_id: int, pos: int, src: Item, m: Match, decided_by: str, note: str | None = None) -> None:
         self._exec(
-            "INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (job_id, pos, _dump(src), m.status, _dump(m.best), _dump_candidates(m.candidates), decided_by))
+            "INSERT OR REPLACE INTO items (job_id, pos, src, status, best, candidates, decided_by, note) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, pos, _dump(src), m.status, _dump(m.best), _dump_candidates(m.candidates), decided_by, note))
 
     def items(self, job_id: int, status: str | None = None) -> list[dict]:
         sql, args = "SELECT * FROM items WHERE job_id = ?", [job_id]
@@ -147,7 +152,7 @@ class Store:
         rows = self._exec(sql + " ORDER BY pos", tuple(args))
         return [
             {"pos": r["pos"], "src": _load(r["src"]), "status": r["status"], "best": _load(r["best"]),
-             "candidates": load_candidates(r["candidates"]), "decided_by": r["decided_by"]}
+             "candidates": load_candidates(r["candidates"]), "decided_by": r["decided_by"], "note": r["note"]}
             for r in rows
         ]
 
