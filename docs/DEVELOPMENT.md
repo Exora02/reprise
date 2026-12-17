@@ -36,6 +36,7 @@ src/reprise/
     spotify.py, tidal.py, qobuz.py, youtube.py
   templates/      Jinja pages; macros.html holds the pager
 packaging/        PyInstaller entry point and build script for the apps
+android/          the Android app: a Java shell (WebView) and Chaquopy running the Python package
 ```
 
 ## How a transfer runs
@@ -134,6 +135,34 @@ other. An answer to an uncertain result is saved like a review answer. The `flip
 page `/flip?url=...` also takes `text=` (what a phone share sends) and `go=1` (open the result directly when exactly
 one service has it for sure).
 
+## Android app
+
+`android/` is a Gradle project. Chaquopy installs Python 3.13, the locked dependencies (`uv export`) and the
+Reprise wheel into the APK; `reprise_android.start` runs the web app on `127.0.0.1:8765` in a thread, and
+`MainActivity` shows it in a WebView.
+
+- `RepriseApp` starts Python once per process, off the main thread. `MainActivity` waits for `/health`.
+- Intents: `SEND` (text) goes to `/flip?go=1&text=...`, `VIEW` (music hosts in the manifest) to
+  `/flip?go=1&url=...`. Any other address opens outside the WebView, in the app made for it when there is one, never
+  in Reprise itself (it may be set to open music links).
+- `window.RepriseApp` (a JavaScript bridge, only Reprise's own pages load in the WebView): `share`, `paste`,
+  `openLinkSettings`. Pages check for it and fall back to the browser APIs.
+- `ServerService` is a foreground service (data sync) that keeps the process alive; its Quit ends the process.
+- The port is fixed (8765): it is in the login redirect URIs.
+
+Build locally (JDK 17+, the Android SDK, and Python 3.13 as `python3.13` or `REPRISE_BUILD_PYTHON`):
+
+```sh
+uv build --wheel
+uv export --frozen --no-dev --no-hashes --no-emit-project -o dist/android-requirements.txt
+cd android && ./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
+```
+
+Without `REPRISE_KEYSTORE`, the APK is signed with the debug key (installable, but not as an update of a release).
+The release key lives in the GitHub secrets `ANDROID_KEYSTORE_BASE64` (a PKCS12 file), `ANDROID_KEYSTORE_PASSWORD`
+and `ANDROID_KEY_ALIAS`, with a copy in the owner's password manager. Losing it means users must uninstall to
+update. `android/smoke-test.sh` installs and starts the APK on an emulator and checks that it serves its pages.
+
 ## Server settings
 
 `web.Config` reads `REPRISE_PUBLIC_URL`, `REPRISE_ALLOWED_HOSTS` and `REPRISE_PASSWORD`; `cli.py` adds `--host`
@@ -157,8 +186,9 @@ macOS (an existing `~/.local/share/reprise` is kept everywhere).
    `CHANGELOG.md`. Minor version for features, patch for fixes.
 2. Commit, tag `vX.Y.Z` (annotated), push the commit and the tag.
 3. Publish a GitHub Release for the tag. `release.yml` then runs the tests, builds and smoke-tests the apps on
-   Windows, macOS and Linux and attaches them, builds, checks and pushes the Docker image (amd64, arm64) to
-   ghcr.io, and publishes to PyPI with Trusted Publishing.
+   Windows, macOS and Linux and attaches them, builds and signs the Android APK, checks it on an emulator and
+   attaches it, builds, checks and pushes the Docker image (amd64, arm64) to ghcr.io, and publishes to PyPI with
+   Trusted Publishing.
 
 To check the builds without releasing, run the release workflow by hand (Actions, release, Run workflow): the
 apps come out as artifacts, the image is built and smoke-tested but not pushed, and PyPI is skipped. Locally: `./packaging/build.sh` builds the app for the current
@@ -178,3 +208,5 @@ Run before calling a version stable. Use small test playlists and remove what wa
    scheduled hourly sync left running.
 7. Leave Reprise running more than an hour, then sync (token renewal).
 8. The apps on Windows and macOS: first launch, logins kept after an update, Ctrl+C or closing the window stops it.
+9. Android: install, connect a service (the login comes back from the browser), share a link from each service's
+   app, open a music link with Reprise, a transfer while using other apps, Quit, update over the previous APK.

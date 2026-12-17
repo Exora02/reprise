@@ -131,12 +131,23 @@ Download the file for your system from the [latest release](https://github.com/E
 | Windows | `reprise-<version>-windows-x64.exe` |
 | macOS (Apple silicon) | `reprise-<version>-macos-arm64.zip`, then open `reprise` inside |
 | Linux | `reprise-<version>-linux-x64.tar.gz`, then run `./reprise` |
+| Android | `reprise-<version>-android.apk`, see [Android](#android) |
 
 Your browser opens Reprise. Keep its small window open while you use it; close the window (or press Ctrl+C in it) to stop Reprise.
 
 The apps are not signed with a paid certificate, so the first launch shows a warning:
 - **Windows** ("Windows protected your PC"): click More info, then Run anyway.
 - **macOS** ("cannot be opened"): right click the file, Open, then Open again. Or System Settings, Privacy & Security, Open Anyway.
+
+### Android
+
+Download `reprise-<version>-android.apk` from the [latest release](https://github.com/Exora02/reprise/releases/latest) and open it (allow your browser to install apps when Android asks). Android 8 or newer, 64-bit. Reprise runs entirely on the phone, like on a computer.
+
+- **Share to Reprise.** In Spotify, TIDAL, Qobuz or YouTube Music, Share a song, album or artist, then pick Reprise: it converts the link. When exactly one of your services has it for sure, it opens there directly; otherwise you get the results.
+- **Open music links with Reprise.** Under Convert, "Open by default settings", turn on the supported links: tapping a Spotify, TIDAL, Qobuz or YouTube Music link then goes through Reprise.
+- **Keeps running.** A notification shows while Reprise runs, so transfers and syncs go on while you use other apps. Its Quit button stops Reprise.
+- **Updates.** Download the new APK and open it: your data and logins are kept. [Obtainium](https://github.com/ImranR98/Obtainium) can watch this repository and install new versions for you.
+- **Logins.** The phone has its own data: connect your services there too, with the same Client IDs (the redirect URI is the same). YouTube Music asks for request headers from a computer's browser: copy them there and send them to your phone.
 
 ### With Python
 
@@ -226,7 +237,7 @@ Qobuz has no public API, so Reprise uses the web player's access. It can break w
 
 ## Privacy and safety
 
-- Everything runs on your computer. No telemetry, no account, no Reprise server.
+- Everything runs on your computer (or phone). No telemetry, no account, no Reprise server.
 - The web interface listens on 127.0.0.1 only, and refuses requests coming from other websites. On a server, you choose who can reach it (public address, allowed hosts, optional password).
 - Nothing is written to a service before you press Add.
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.

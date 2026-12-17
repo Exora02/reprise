@@ -2,6 +2,17 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.12.0 (2026-12-17)
+
+### Added
+- Android app (APK): Reprise runs inside the app, nothing else needed. Android 8 or newer, 64-bit.
+  - Share a link to Reprise from any app to convert it. When exactly one of your services has it for sure, it opens there directly.
+  - Reprise can open Spotify, TIDAL, Qobuz and YouTube Music links itself, once turned on in Android's "Open by default" settings (a button under Convert).
+  - Results open in the service's own app when installed.
+  - Transfers and syncs keep running while you use other apps, with a notification and a Quit button.
+  - Built, signed and checked on an emulator by GitHub Actions, attached to each release. Updates install over the previous version and keep your data.
+- Paste and Share buttons on the Convert page work inside the app.
+
 ## 0.11.0 (2026-12-17)
 
 ### Added

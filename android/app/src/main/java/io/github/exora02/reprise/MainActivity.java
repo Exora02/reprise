@@ -48,6 +48,8 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         web.addJavascriptInterface(new Bridge(), "RepriseApp");
+        // A CSV report: the browser downloads it from Reprise, which keeps running meanwhile.
+        web.setDownloadListener((url, agent, disposition, mime, length) -> openOutside(Uri.parse(url)));
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {

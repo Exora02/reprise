@@ -14,7 +14,11 @@ adb logcat -d -s python.stdout python.stderr AndroidRuntime | tail -40
 [ -n "$ok" ] || { echo "Reprise did not start in the app"; exit 1; }
 curl -sf http://127.0.0.1:8765/ | grep -q "<title>reprise"
 curl -sf "http://127.0.0.1:8765/flip?url=hello" | grep -q "not a link Reprise can read"
+sleep 3
+adb exec-out screencap -p > android-home.png  # kept as a workflow artifact, to look at the real app
 # A link shared from another app opens the convert page.
 adb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "hello" \
   -n io.github.exora02.reprise/.MainActivity
+sleep 4
+adb exec-out screencap -p > android-shared.png
 echo "The app starts and serves its pages."

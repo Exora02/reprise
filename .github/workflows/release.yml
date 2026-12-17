@@ -128,7 +128,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: ${{ env.FILE }}
+          path: |
+            ${{ env.FILE }}
+            android-*.png
       - name: Attach to the release
         if: github.event_name == 'release'
         env:

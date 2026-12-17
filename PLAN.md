@@ -3,7 +3,7 @@
 What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the code works is in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Where things stand (0.11)
+## Where things stand (0.12)
 
 - Four services, both ways: Spotify, TIDAL, Qobuz, YouTube Music. Playlists, liked songs, saved albums, followed artists.
 - Matching tested on live Spotify to TIDAL and Spotify to YouTube Music transfers; many fixes came from them.
@@ -12,11 +12,12 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 - Sync since 0.9.0: one way or two ways, hourly, daily or weekly; playlists only lose tracks, libraries only gain.
 - Docker image since 0.10.0 (ghcr.io), with public address, allowed hosts and optional password settings.
 - Link conversion since 0.11.0: one song, album or artist, on every connected service, with history and a bookmark.
+- Android app since 0.12.0: Reprise inside the APK, share sheet, music links, signed and checked on an emulator in CI.
 
 ## Next
 
-- Android app (APK): Reprise inside the app (Chaquopy), in the share sheet and as a handler for music links; built and signed by `release.yml`.
-- Deezer and Apple Music as full services (logins through their web players), to be confirmed.
+- Deezer as a full service: the public API for lookups by ISRC, and the web player's access (the `arl` cookie) for the library and writes.
+- Android: an easier YouTube Music login on the phone.
 
 ## Road to 1.0
 
@@ -38,6 +39,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 **Installable and supported**
 - [x] PyPI and apps, published from a GitHub Release
 - [ ] Tests on Windows and macOS runners too (keychain, paths, Ctrl+C)
+- [ ] The Android app on a few real phones (Android 8 to 16), including logins and updates
 - [ ] Troubleshooting page (Spotify quota, redirect URIs, Qobuz login, YouTube headers)
 - [ ] Issue template for a wrong match, asking for the CSV report
 
@@ -59,7 +61,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 - Smarter matching: learn from ISRC-confirmed pairs too, with a calibration report; MusicBrainz artist aliases for kanji and hanzi names
 - Intel Mac app; signed apps if the first-launch warnings become a problem
 - Deezer: new developer apps closed since 2024/2025; public playlists are readable without one
-- Apple Music: needs a paid developer account per user
+- Apple Music: needs a paid developer account per user, or the web player's access with an Apple Music subscription (not planned)
 
 ## Upstream
 
