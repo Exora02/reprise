@@ -3,7 +3,7 @@
 What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the code works is in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Where things stand (0.10)
+## Where things stand (0.11)
 
 - Four services, both ways: Spotify, TIDAL, Qobuz, YouTube Music. Playlists, liked songs, saved albums, followed artists.
 - Matching tested on live Spotify to TIDAL and Spotify to YouTube Music transfers; many fixes came from them.
@@ -11,6 +11,12 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 - Apps for Windows, macOS (Apple silicon) and Linux, and the package on PyPI, published by `release.yml`.
 - Sync since 0.9.0: one way or two ways, hourly, daily or weekly; playlists only lose tracks, libraries only gain.
 - Docker image since 0.10.0 (ghcr.io), with public address, allowed hosts and optional password settings.
+- Link conversion since 0.11.0: one song, album or artist, on every connected service, with history and a bookmark.
+
+## Next
+
+- Android app (APK): Reprise inside the app (Chaquopy), in the share sheet and as a handler for music links; built and signed by `release.yml`.
+- Deezer and Apple Music as full services (logins through their web players), to be confirmed.
 
 ## Road to 1.0
 
@@ -22,6 +28,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 - [ ] Token renewal over more than an hour, a quota pause and its resume
 - [ ] One library of 5000+ tracks from end to end
 - [ ] The "Open on ..." library links, checked per service
+- [ ] Link conversion from each service's real links (share sheet text, short links, regional addresses)
 
 **Nothing lost, nothing stuck**
 - [ ] Versioned database migrations (today: a list of added columns in `Store.__init__`)

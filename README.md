@@ -22,7 +22,7 @@
 
 ---
 
-Reprise moves your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL**, **Qobuz** and **YouTube Music**. It runs on your computer, has no track limit, and is built around two rules:
+Reprise moves your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL**, **Qobuz** and **YouTube Music**, and converts a single song, album or artist link from one to the others. It runs on your computer, has no track limit, and is built around two rules:
 
 1. **Never add the wrong song.** If a track has no real equivalent, Reprise says so. It does not quietly swap in the closest title. When it is not sure, it asks you.
 2. **Always pick the best version.** When a recording exists several times on the destination, Reprise takes the one available in your country, with your explicit or clean preference, at the highest quality, from the original album rather than a compilation.
@@ -112,6 +112,7 @@ If a song reaches the same destination twice (liked on Qobuz and on Spotify, say
 
 ## Using it
 
+- **Convert a link.** Paste a Spotify, TIDAL, Qobuz or YouTube Music link (a song, album or artist) under Convert: Reprise finds it on your other connected services with the same matching, and gives you Open, Copy and Share buttons. When it is not sure, pick the right one and it remembers. A playlist link becomes a transfer. From the browser, the "Convert in Reprise" bookmark opens the result directly when exactly one service has it. In a terminal: `reprise flip <link>`.
 - **Dry run first.** Choose playlists, liked songs, albums or artists: Reprise matches everything and shows the result. Nothing is written until you press Add, and the summary then says what was added, what was already there, and opens the result on the destination.
 - **You have the last word.** Answer the items to check, or use "find" on any item to search the destination yourself and pick any result.
 - **Big libraries.** Pages of 100, a filter by title or artist, "Add all ready" for several transfers at once.
@@ -231,7 +232,7 @@ Qobuz has no public API, so Reprise uses the web player's access. It can break w
 - Reprise only deletes what it created: the "Delete created playlist" action never touches your other playlists.
 - Logins (service tokens) are kept in your system keychain: macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux. Without a keychain, as on a headless server, they stay in Reprise's database, readable only by your user account. Reprise never sees your Qobuz password: you sign in on qobuz.com.
 - Reprise's own data (transfers, remembered answers, settings) lives in `reprise.db`, in the data folder listed under Install.
-- Besides the services you connect, Reprise only contacts MusicBrainz, and only with ISRC codes (which identify recordings, not you). You can turn it off in Settings.
+- Besides the services you connect, Reprise only contacts MusicBrainz, and only with ISRC codes (which identify recordings, not you). You can turn it off in Settings. When you convert a short link (spotify.link), Reprise opens it once to read the address behind it.
 
 ## Status
 

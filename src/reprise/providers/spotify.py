@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import html
+import re
 
 from ..models import ALBUMS, ARTISTS, LIKED, Album, Artist, Playlist, Track
 from ..oauth import BrowserLogin
@@ -61,6 +62,10 @@ def parse_playlist(p: dict) -> Playlist:
                     html.unescape(p.get("description") or ""), covers)
 
 
+_LINK = re.compile(r"(?:open|play)\.spotify\.com/(?:intl-[\w-]+/)?(?:embed/)?(track|album|artist|playlist)/(\w{22})"
+                   r"|spotify:(track|album|artist|playlist):(\w{22})")
+
+
 def _item_track(item: dict) -> dict | None:
     # Playlist items moved from "track" to "item" in the February 2026 API changes; accept both.
     return item.get("item") or item.get("track")
@@ -116,6 +121,19 @@ class Spotify(BrowserLogin):
         library = {LIKED: "https://open.spotify.com/collection/tracks", ALBUMS: "https://open.spotify.com/collection/albums",
                    ARTISTS: "https://open.spotify.com/collection/artists"}
         return library.get(target) or "https://open.spotify.com/playlist/{}".format(target)
+
+    @staticmethod
+    def parse_link(url: str) -> tuple[str, str] | None:
+        """(kind, id) for an open.spotify.com address or a spotify: URI."""
+        m = _LINK.search(url)
+        return (m[1] or m[3], m[2] or m[4]) if m else None
+
+    def lookup(self, kind: str, item_id: str):
+        """One track, album, artist or playlist by its id."""
+        if kind == "playlist":
+            return self.playlist(item_id)
+        parse = {"track": parse_track, "album": parse_album, "artist": parse_artist}[kind]
+        return parse(self.api.get(f"{kind}s/{item_id}"))
 
     # Library
 

@@ -22,8 +22,8 @@ from starlette.responses import PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 from starlette.templating import Jinja2Templates
 
-from . import learn, transfer
-from .models import Prefs
+from . import flip, learn, transfer
+from .models import Match, Prefs, item_from_dict
 from .providers import PROVIDERS
 from .providers._http import TooLongToWait, wait_text
 from .store import Store
@@ -133,6 +133,15 @@ def remedy(error: str | None, job, providers: dict) -> dict | None:
     return None
 
 
+def saved_client(store: Store, vault: Vault, cls, name: str):
+    """A service logged in from the stored settings and the vault."""
+    saved = store.get_setting(f"conn.{name}")
+    if saved is None:
+        raise LookupError(f"{cls.label} is not connected")
+    kept = vault.get(name)
+    return cls(**saved, **kept.get("secrets", {}), tokens=kept.get("tokens"))
+
+
 class App:
     def __init__(self, store: Store, providers: dict | None = None, vault: Vault | None = None):
         self.store = store
@@ -225,11 +234,7 @@ class App:
     def client(self, name: str):
         """Connected client, reconnecting from the stored settings and the vault when possible."""
         if name not in self.clients:
-            saved = self.store.get_setting(f"conn.{name}")
-            if saved is None:
-                raise LookupError(f"{self.providers[name].label} is not connected")
-            kept = self.vault.get(name)
-            self.clients[name] = self.providers[name](**saved, **kept.get("secrets", {}), tokens=kept.get("tokens"))
+            self.clients[name] = saved_client(self.store, self.vault, self.providers[name], name)
             self.save_tokens(name)
         return self.clients[name]
 
@@ -489,6 +494,53 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
             st.update_job(job_id, sync_mode=mode, sync_every=every, next_sync=nxt)
         return back(f"/jobs/{job_id}")
 
+    async def convert(request: Request):
+        """Convert a link: pasted here, shared from a phone, or sent by the bookmarklet (go=1 opens the result
+        directly when exactly one service has it for sure)."""
+        q = request.query_params
+        text = " ".join(q.get(k, "") for k in ("url", "text")).strip()
+        base = config.base_url(request.url.port or 8765)
+        ctx = {"text": text, "history": st.flips(), "connected": app.connected(),
+               "bookmarklet": f"javascript:location.href='{base}/flip?go=1&url='+encodeURIComponent(location.href)"}
+        if not text:
+            return page(request, "flip.html", **ctx)
+        connected = [n for n, on in app.connected().items() if on]
+        try:
+            result = await run_in_threadpool(flip.run, st, app.providers, app.client, connected, text, app.paused)
+        except Exception as e:
+            return page(request, "flip.html", **ctx, error=str(e) if isinstance(e, (ValueError, LookupError))
+                        else f"{type(e).__name__}: {e}")
+        finally:
+            for name in list(app.clients):
+                app.save_tokens(name)
+            app.count_requests()
+        if q.get("go") and len(result.sure) == 1:
+            return RedirectResponse(result.results[result.sure[0]].best.url, status_code=303)
+        ctx["history"] = st.flips()  # now with this link
+        return page(request, "flip.html", **ctx, flip=result, share=flip.all_links(result, app.providers))
+
+    async def flip_answer(request: Request):
+        """Your pick for an uncertain conversion: remembered, so the next time it is sure."""
+        form = await request.form()
+        item = st.cached(f"link:{form['service']}:{form['kind']}:{form['id']}", float("inf"))
+        mem = st.remembered(item_from_dict(item), form["dst"]) if item else None
+        if mem:
+            src, (m, _) = item_from_dict(item), mem
+            chosen = next((c.item for c in m.candidates if c.item.id == form["choice"]), None)
+            answer = Match("matched", chosen, m.candidates) if chosen else Match("missing", None, m.candidates)
+            st.remember(src, form["dst"], answer, "user")
+            transfer._learn(st, src, answer)
+            learn.retrain(st)
+        return back("/flip?" + urlencode({"url": form.get("url", "")}))
+
+    def flip_mark(request: Request):
+        key, what = request.path_params["key"], request.path_params["what"]
+        if what == "favorite":
+            st.favorite_flip(key)
+        elif what == "forget":
+            st.forget_flip(key)
+        return back("/flip")
+
     def health(request: Request):
         return PlainTextResponse("ok")
 
@@ -529,6 +581,9 @@ def build(store: Store | None = None, providers: dict | None = None, vault: Vaul
         Route("/jobs/{id:int}/report.csv", report),
         Route("/jobs/{id:int}/sync-settings", sync_settings, methods=["POST"]),
         Route("/jobs/{id:int}/{action:str}", action, methods=["POST"]),
+        Route("/flip", convert),
+        Route("/flip/answer", flip_answer, methods=["POST"]),
+        Route("/flip/{key}/{what:str}", flip_mark, methods=["POST"]),
         Route("/settings", settings, methods=["GET", "POST"]),
         Route("/quit", quit_, methods=["POST"]),
     ]), config)

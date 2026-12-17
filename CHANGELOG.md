@@ -2,6 +2,20 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.11.0 (2026-12-17)
+
+### Added
+- Convert a link: a song, album or artist link from Spotify, TIDAL, Qobuz or YouTube Music, found on your other connected services at once, with the same matching (best version first, never a wrong song). Open, Copy, "Copy all links" and Share buttons. Uncertain results show the candidates: your pick is remembered, for conversions and transfers alike.
+- Links with words around them (as shared from a phone), short links (spotify.link) and every address form (open.spotify.com, spotify: URIs, listen.tidal.com, play.qobuz.com and qobuz.com pages, youtu.be, music.youtube.com).
+- A playlist link offers to transfer that playlist.
+- History of converted links, with favorites.
+- "Convert in Reprise" bookmark: opens the result directly when exactly one service has it for sure.
+- `reprise flip <link>` in a terminal.
+
+### Changed
+- YouTube video titles are cleaned before matching: "Artist - Song (Official Video) [4K]" is "Song". Transfers from YouTube Music playlists with music videos match better too.
+- On phones, the menu shows the logo without the name, to fit the new Convert entry.
+
 ## 0.10.0 (2026-12-12)
 
 ### Added

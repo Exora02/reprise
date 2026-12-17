@@ -6,7 +6,7 @@ How Reprise is built, how to change it safely, and how to release it.
 
 ```sh
 uv sync
-uv run pytest            # about 75 tests, 5 seconds, no network
+uv run pytest            # about 90 tests, 7 seconds, no network
 uv run reprise           # the app, on http://127.0.0.1:8765
 REPRISE_HOME=/tmp/r uv run reprise --port 8790 --no-browser   # a throwaway instance
 ```
@@ -24,6 +24,7 @@ src/reprise/
   learn.py        logistic regression on the evidence behind scores, trained on your answers
   musicbrainz.py  other ISRCs of the same recording (cached, 1 request per second)
   transfer.py     plan (dry run), recheck, decide, search yourself, apply, undo, CSV; stop and errors
+  flip.py         convert one link: find it in a text, read it, match it on every other service in parallel
   store.py        SQLite: jobs, items, remembered matches, artist map, caches, settings
   vault.py        logins in the system keychain, or the private database without one
   oauth.py        browser login (PKCE) for Spotify and TIDAL
@@ -106,7 +107,9 @@ A provider is a class in `providers/` registered in `providers/__init__.py`. It 
 - writes: `create_playlist`, `add_tracks` (`LIKED` saves), `remove_tracks` (every occurrence in a playlist;
   each service removes by its own entry ids), `save_albums`, `follow_artists`, `delete_playlist`, optionally
   `set_cover` with `cover_max_bytes`;
-- `link(target)`: where to see the result.
+- `link(target)`: where to see the result;
+- links: `parse_link(url)` (a static method returning `(kind, id)` or `None`; it must not match other services'
+  addresses) and `lookup(kind, id)` (one track, album, artist, or `Playlist`).
 
 Errors must start with the HTTP status (`ApiError`), so refusals stop a job cleanly.
 
@@ -122,6 +125,15 @@ Errors must start with the HTTP status (`ApiError`), so refusals stop a job clea
 - **YouTube Music**: ytmusicapi with browser headers (cleaned of Windows line ends). No ISRC, so matching relies on
   title, artists, length and album; search keeps official songs. Likes go one request per song.
 
+## Converting a link
+
+`flip.run` finds the first link in a text (`parse_link` of each service, after following short links), reads it
+with `lookup` (kept a month in `cache`), and matches it on every other connected service at once (one thread
+each). Settled answers in `matches` are reused, and new ones are saved there: conversions and transfers teach each
+other. An answer to an uncertain result is saved like a review answer. The `flips` table keeps the history. The
+page `/flip?url=...` also takes `text=` (what a phone share sends) and `go=1` (open the result directly when exactly
+one service has it for sure).
+
 ## Server settings
 
 `web.Config` reads `REPRISE_PUBLIC_URL`, `REPRISE_ALLOWED_HOSTS` and `REPRISE_PASSWORD`; `cli.py` adds `--host`
@@ -133,7 +145,7 @@ Basic) on everything but `/health`. Login redirects are built from `Config.base_
 
 ## Data
 
-`store.py` creates tables with `CREATE TABLE IF NOT EXISTS` and adds later columns in `Store.__init__`. When adding
+`store.py` creates tables (including `flips`, the converted links) with `CREATE TABLE IF NOT EXISTS` and adds later columns in `Store.__init__`. When adding
 a column, append it with its type to that list so existing databases follow (a time must be `REAL`: a `TEXT`
 column would compare as text). Data folder: `REPRISE_HOME`, else
 `~/.local/share/reprise` on Linux, `%LOCALAPPDATA%\Reprise` on Windows, `~/Library/Application Support/Reprise` on

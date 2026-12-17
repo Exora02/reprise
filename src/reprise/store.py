@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS sync_pairs (
   PRIMARY KEY (job_id, src_id, dst_id)
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- Links you converted: the source item, for the history list. The results themselves are in matches.
+CREATE TABLE IF NOT EXISTS flips (
+  key TEXT PRIMARY KEY, item TEXT NOT NULL, url TEXT NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL
+);
 """
 
 
@@ -318,6 +322,24 @@ class Store:
 
     def cache(self, key: str, value) -> None:
         self._exec("INSERT OR REPLACE INTO cache VALUES (?, ?, ?)", (key, json.dumps(value), time.time()))
+
+    # converted links
+
+    def save_flip(self, key: str, item: dict, url: str) -> None:
+        self._exec("INSERT INTO flips (key, item, url, at) VALUES (?, ?, ?, ?) "
+                   "ON CONFLICT DO UPDATE SET item = excluded.item, url = excluded.url, at = excluded.at",
+                   (key, json.dumps(item), url, time.time()))
+
+    def flips(self, limit: int = 50) -> list[dict]:
+        rows = self._exec("SELECT * FROM flips ORDER BY favorite DESC, at DESC LIMIT ?", (limit,))
+        return [{"key": r["key"], "item": json.loads(r["item"]), "url": r["url"], "favorite": bool(r["favorite"])}
+                for r in rows]
+
+    def favorite_flip(self, key: str) -> None:
+        self._exec("UPDATE flips SET favorite = 1 - favorite WHERE key = ?", (key,))
+
+    def forget_flip(self, key: str) -> None:
+        self._exec("DELETE FROM flips WHERE key = ?", (key,))
 
     def count_requests(self, service: str, n: int) -> None:
         key = f"requests.{service}.{datetime.now().date().isoformat()}"

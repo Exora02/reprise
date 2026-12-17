@@ -35,6 +35,43 @@ def clean_headers(raw: str) -> str:
     return "\n".join(lines)
 
 
+# A video id (watch, youtu.be, shorts), a browse page (album MPRE..., playlist VL...), a channel, or a list.
+_VIDEO = re.compile(r"(?:youtube\.com/(?:watch\?(?:[^\s#]*&)?v=|shorts/|embed/)|youtu\.be/)([\w-]{11})")
+_PAGE = re.compile(r"music\.youtube\.com/(browse|channel)/([\w-]+)")
+_LIST = re.compile(r"youtube\.com/(?:playlist|watch)\?(?:[^\s#]*&)?list=([\w-]+)")
+
+
+def parse_link(url: str) -> tuple[str, str] | None:
+    if m := _VIDEO.search(url):
+        return "track", m[1]
+    if m := _PAGE.search(url):
+        page = m[2]
+        if page.startswith("MPRE"):
+            return "album", page
+        if page.startswith("VL"):
+            return "playlist", page[2:]
+        return ("artist", page) if page.startswith("UC") else None
+    if m := _LIST.search(url):
+        return ("album" if m[1].startswith("OLAK5uy") else "playlist"), m[1]
+    return None
+
+
+def _seconds(length: str | None) -> float | None:
+    """"3:45" or "1:02:03" to seconds."""
+    parts = (length or "").split(":")
+    return float(sum(int(p) * 60 ** k for k, p in enumerate(reversed(parts)))) if all(
+        p.isdigit() for p in parts) else None
+
+
+def _video_title(title: str, artists: tuple[str, ...]) -> str:
+    """Music videos are often titled "Artist - Song": keep the song."""
+    for name in artists:
+        for sep in (" - ", " – "):
+            if title.lower().startswith(name.lower() + sep):
+                return title[len(name) + len(sep):]
+    return title
+
+
 def _artists(obj: dict) -> dict:
     arts = [a for a in obj.get("artists") or [] if a.get("name")]
     return {"artists": tuple(a["name"] for a in arts), "artist_ids": tuple(a.get("id") or "" for a in arts)}
@@ -44,8 +81,9 @@ def parse_track(t: dict) -> Track | None:
     if not t or not t.get("videoId"):
         return None
     album = t.get("album") or {}
+    who = _artists(t)
     return Track(
-        service="youtube", id=t["videoId"], title=t.get("title") or "", **_artists(t),
+        service="youtube", id=t["videoId"], title=_video_title(t.get("title") or "", who["artists"]), **who,
         album=album.get("name") or "",
         duration=float(t["duration_seconds"]) if t.get("duration_seconds") else None,
         explicit=t.get("isExplicit"),
@@ -147,6 +185,23 @@ class YouTubeMusic:
         library = {LIKED: "https://music.youtube.com/playlist?list=LM", ALBUMS: "https://music.youtube.com/library/albums",
                    ARTISTS: "https://music.youtube.com/library/subscriptions"}
         return library.get(target) or "https://music.youtube.com/playlist?list={}".format(target)
+
+    parse_link = staticmethod(parse_link)
+
+    def lookup(self, kind: str, item_id: str):
+        """One song, album, artist or playlist by its id."""
+        if kind == "playlist":
+            return self.playlist(item_id)
+        if kind == "track":
+            tracks = self.c.get_watch_playlist(videoId=item_id, limit=1).get("tracks") or []
+            t = next((t for t in tracks if t.get("videoId") == item_id), None)
+            if t is None:
+                raise LookupError(f"YouTube Music has no song {item_id}")
+            return parse_track({**t, "duration_seconds": t.get("duration_seconds") or _seconds(t.get("length"))})
+        if kind == "album":
+            browse = item_id if item_id.startswith("MPRE") else self.c.get_album_browse_id(item_id)
+            return parse_album({**self.c.get_album(browse), "browseId": browse})
+        return parse_artist({"browseId": item_id, "artist": self.c.get_artist(item_id).get("name")})
 
     # Library
 

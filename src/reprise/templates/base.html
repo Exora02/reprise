@@ -107,7 +107,8 @@ details > summary::-webkit-details-marker { display: none; }
   .wrap { padding: 0 16px; }
   main.wrap { padding-top: 32px; }
   h1 { font-size: 24px; }
-  header nav { gap: 16px; }
+  header nav { gap: 14px; font-size: 14px; }
+  .brand .name { display: none; }  /* four menu entries need the room */
   .bar .wrap > .btn { flex: 1; }
   .hide-sm { display: none !important; }
 }
@@ -115,9 +116,10 @@ details > summary::-webkit-details-marker { display: none; }
 </head>
 <body>
 <header><div class="wrap">
-  <a class="brand" href="/">{{ logo }}reprise</a>
+  <a class="brand" href="/" aria-label="reprise">{{ logo }}<span class="name">reprise</span></a>
   <nav>
     <a href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>Transfers</a>
+    <a href="/flip" {% if request.url.path == "/flip" %}aria-current="page"{% endif %}>Convert</a>
     <a href="/settings" {% if request.url.path == "/settings" %}aria-current="page"{% endif %}>Settings</a>
     <button type="button" class="mono" id="theme" onclick="const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('theme', t); this.textContent = t === 'dark' ? 'light' : 'dark'">light</button>
     <script>document.getElementById("theme").textContent = document.documentElement.dataset.theme === "dark" ? "light" : "dark";</script>

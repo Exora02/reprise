@@ -48,7 +48,10 @@ _TAG_RULES: list[tuple[str, re.Pattern]] = [
         ("deluxe", r"\b(deluxe|expanded|anniversary|special|collectors?|bonus tracks?|complete) (edition|version)\b"
                    r"|\bdeluxe\b|\bexpanded\b|\b\d+(th|st|nd|rd) anniversary\b"),
         ("ignore", r"\boriginal (mix|version)\b|^original$|\balbum version\b|\bexplicit\b|\bclean\b"
-                   r"|\bbonus( track)?\b|\bfrom\b|\bsoundtrack\b|\bstereo\b|\bversion\b"),
+                   r"|\bbonus( track)?\b|\bfrom\b|\bsoundtrack\b|\bstereo\b|\bversion\b"
+                   # YouTube video noise: "(Official Video)", "[Lyrics]", "(Visualizer)", "[4K]"
+                   r"|\bofficial\b|\b(music |lyric )?video\b|\blyrics?\b|\bvisuali[sz]er\b|\baudio\b"
+                   r"|^(4k|hd|hq|uhd|mv|m v)$"),
     ]
 ]
 _FEAT = re.compile(r"^(feat|ft|featuring|with)\b\s*(.*)$")

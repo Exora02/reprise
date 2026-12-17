@@ -13,6 +13,8 @@ from ._api import OAuthClient
 _BATCH = 20  # ids per hydration request
 _WRITE_BATCH = 50  # the API's maximum per relationship write
 _JSONAPI = {"Content-Type": "application/vnd.api+json"}
+# tidal.com/browse/track/1, listen.tidal.com/album/2/track/1, tidal.com/playlist/<uuid>
+_LINK = re.compile(r"tidal\.com/(?:browse/)?(?:album/\d+/)?(track|album|artist|playlist)/([\w-]+)")
 
 
 def _duration(s: str | None) -> float | None:
@@ -193,6 +195,25 @@ class Tidal(BrowserLogin):
         library = {LIKED: "https://tidal.com/my-collection/tracks", ALBUMS: "https://tidal.com/my-collection/albums",
                    ARTISTS: "https://tidal.com/my-collection/artists"}
         return library.get(target) or "https://tidal.com/browse/playlist/{}".format(target)
+
+    @staticmethod
+    def parse_link(url: str) -> tuple[str, str] | None:
+        m = _LINK.search(url)
+        return (m[1], m[2]) if m else None
+
+    def lookup(self, kind: str, item_id: str):
+        """One track, album, artist or playlist by its id."""
+        if kind == "playlist":
+            return self.playlist(item_id)
+        if kind == "track":
+            found = self._tracks([item_id])
+        elif kind == "album":
+            found = self._albums([item_id])
+        else:
+            found = parse_artists(self._get(f"artists/{item_id}"))
+        if not found:
+            raise LookupError(f"TIDAL has no {kind} {item_id} (or not in your country)")
+        return found[0]
 
     # Library
 

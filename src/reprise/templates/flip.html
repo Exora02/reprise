@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% macro dur(t) %}{% if t.duration %}{{ (t.duration // 60) | int }}:{{ "%02d" | format((t.duration % 60) | int) }}{% endif %}{% endmacro %}
+{% macro meta(x) %}{{ [x.artists | join(", "), x.album or "", x.year or "", (x.tracks ~ " tracks") if x.tracks else ""] | select | join(" · ") }}{% endmacro %}
+{% macro tech(x) %}{{ [dur(x), x.quality_label, "explicit" if x.explicit else ""] | select | join(" · ") }}{% endmacro %}
+{% macro found(x, score) %}
+  <span class="grow">
+    <span class="t">{{ x.title }}{% if x.version %} ({{ x.version }}){% endif %}</span>
+    <span class="s">{{ meta(x) }}{% if tech(x) | trim %} · <span class="mono">{{ tech(x) }}</span>{% endif %}</span>
+  </span>
+  {% if score is not none %}<span class="mono num dim">{{ "%.2f" | format(score) }}</span>{% endif %}
+{% endmacro %}
+{% block title %}Convert a link · reprise{% endblock %}
+{% block body %}
+<style>
+  .paste { display: flex; gap: 12px; margin: 24px 0 8px; }
+  .paste input { flex: 1; }
+  .dst { margin-top: 32px; }
+  .dst > h2 { display: flex; gap: 12px; align-items: baseline; margin: 0 0 4px; }
+  .hit { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .acts { display: flex; gap: 8px; flex: none; }
+  .why { color: var(--accent-ink); }
+  .star { color: var(--accent-ink); }
+  @media (max-width: 600px) { .paste { flex-wrap: wrap; } .paste input { flex: 1 1 100%; } .paste .btn { flex: 1; } .hit { flex-wrap: wrap; } .acts { width: 100%; } .acts .btn { flex: 1; } }
+</style>
+<h1>Convert a link</h1>
+<p class="lede">A song, album or artist from one service, found on your other connected services. A playlist link becomes a transfer.</p>
+<form method="get" action="/flip" class="paste" onsubmit="this.querySelector('button.go').textContent = 'Converting...'">
+  <input type="text" name="url" id="url" value="{{ text }}" placeholder="https://open.spotify.com/track/..." aria-label="Link to convert" required>
+  <button type="button" class="btn" id="paste" hidden>Paste</button>
+  <button class="btn go">Convert</button>
+</form>
+{% if error %}<p class="error">{{ error }}{% if "Connect" in error %} <a href="/">Connect it</a>{% endif %}</p>{% endif %}
+
+{% if flip %}
+{% set s = flip.source %}
+<section class="dst">
+  <p class="eyebrow">{{ flip.kind }} on {{ providers[flip.service].label }}</p>
+  <div class="hit">{{ found(s, none) if flip.kind != "playlist" else "" }}
+    {% if flip.kind == "playlist" %}<span class="grow"><span class="t">{{ s.name }}</span><span class="s">{{ s.count or "?" }} tracks</span></span>{% endif %}
+    <span class="acts"><a class="btn" href="{{ flip.url }}" target="_blank" rel="noopener">Open</a></span>
+  </div>
+</section>
+
+{% if flip.kind == "playlist" %}
+  <p style="margin-top:24px">Transfer this playlist to:</p>
+  <div class="links">
+  {% for name, on in connected.items() if on and name != flip.service %}
+    <form method="post" action="/jobs" class="inline">
+      <input type="hidden" name="src" value="{{ flip.service }}"><input type="hidden" name="dst" value="{{ name }}">
+      <input type="hidden" name="playlist" value="{{ s.id }}"><input type="hidden" name="name_{{ s.id }}" value="{{ s.name }}">
+      <button class="btn">{{ providers[name].label }}</button>
+    </form>
+  {% else %}<p class="dim">Connect another service first.</p>{% endfor %}
+  </div>
+{% else %}
+  {% for name, m in flip.results.items() %}
+  <section class="dst">
+    <h2>{{ providers[name].label }}
+      <span class="st {{ m.status if m is not string else 'missing' }} mono">{% if m is string %}× could not check{% elif m.status == "matched" %}✓ found{% elif m.status == "review" %}? not sure{% else %}– not found{% endif %}</span></h2>
+    {% if m is string %}
+      <p class="error">{{ m }}</p>
+    {% elif m.status == "matched" %}
+      <div class="hit">{{ found(m.best, (m.candidates | selectattr("item.id", "equalto", m.best.id) | map(attribute="score") | first) or none) }}
+        <span class="acts"><a class="btn go" href="{{ m.best.url }}" target="_blank" rel="noopener">Open</a>
+          <button type="button" class="btn" onclick='copy({{ m.best.url | tojson }}, this)'>Copy</button></span></div>
+    {% else %}
+      {% set close = m.candidates | selectattr("score", "gt", 0) | list %}
+      {% if m.status == "review" %}<p class="note">Pick the right one: Reprise remembers it.</p>{% endif %}
+      {% for c in close[:4] %}
+      <div class="hit">{{ found(c.item, c.score) }}
+        <span class="acts">
+          <a class="btn" href="{{ c.item.url }}" target="_blank" rel="noopener">Open</a>
+          <form method="post" action="/flip/answer" class="inline">
+            <input type="hidden" name="service" value="{{ flip.service }}"><input type="hidden" name="kind" value="{{ flip.kind }}">
+            <input type="hidden" name="id" value="{{ s.id }}"><input type="hidden" name="dst" value="{{ name }}">
+            <input type="hidden" name="url" value="{{ flip.url }}"><input type="hidden" name="choice" value="{{ c.item.id }}">
+            <button class="btn">This one</button></form>
+        </span></div>
+      {% if c.reasons %}<p class="s why">{{ c.reasons | join("; ") }}</p>{% endif %}
+      {% else %}<p class="dim">Nothing close on {{ providers[name].label }}.</p>{% endfor %}
+    {% endif %}
+  </section>
+  {% else %}<p class="dim" style="margin-top:24px">Connect another service to convert this link.</p>{% endfor %}
+  <div class="links" style="margin-top:32px">
+    <button type="button" class="btn go" id="share" hidden>Share links</button>
+    <button type="button" class="btn" onclick='copy({{ share | tojson }}, this)'>Copy all links</button>
+  </div>
+{% endif %}
+{% endif %}
+
+{% if history %}
+<h2 style="margin-top:48px">Converted before</h2>
+<div class="rows">
+  {% for h in history %}
+  <div>
+    <a class="grow" href="/flip?url={{ h.url | urlencode }}" style="text-decoration:none">
+      <span class="t">{% if h.favorite %}<span class="star" aria-label="favorite">★</span> {% endif %}{{ h.item.title or "(no title)" }}</span>
+      <span class="s">{{ [h.item.artists | join(", "), h.item.kind, providers[h.item.service].label if h.item.service in providers else ""] | select | join(" · ") }}</span></a>
+    <form method="post" action="/flip/{{ h.key }}/favorite" class="inline"><button class="link">{{ "unstar" if h.favorite else "star" }}</button></form>
+    <form method="post" action="/flip/{{ h.key }}/forget" class="inline"><button class="link">remove</button></form>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<p class="note" style="margin-top:48px">From any page in your browser: drag
+  <a href="{{ bookmarklet }}" class="mono" onclick="event.preventDefault()">Convert in Reprise</a> to your bookmarks bar,
+  then click it on a Spotify, TIDAL, Qobuz or YouTube Music page. When exactly one service has it for sure, it opens there directly.</p>
+
+<script>
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {  // plain http on another device: no clipboard API
+    const t = Object.assign(document.createElement("textarea"), {value: text});
+    document.body.append(t); t.select(); document.execCommand("copy"); t.remove();
+  }
+  const was = btn.textContent; btn.textContent = "Copied"; setTimeout(() => btn.textContent = was, 1500);
+}
+const paste = document.getElementById("paste");
+if (navigator.clipboard && navigator.clipboard.readText) {
+  paste.hidden = false;
+  paste.onclick = async () => { document.getElementById("url").value = await navigator.clipboard.readText(); paste.form.requestSubmit(); };
+}
+const share = document.getElementById("share");
+if (share && navigator.share) {
+  share.hidden = false;
+  share.onclick = () => navigator.share({text: {{ (share or "") | tojson }}}).catch(() => {});
+}
+</script>
+{% endblock %}

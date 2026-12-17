@@ -90,12 +90,12 @@ class Remembering:
         return cached
 
 
-def _matcher(store: Store, src: Provider, dst: Provider):
+def _matcher(store: Store, src: Provider, dst: Provider, retrain: bool = True):
     """One matching function per job: settings, MusicBrainz and the learned model are loaded once."""
     prefs = store.prefs()
     src, dst = Remembering(src, store), Remembering(dst, store)
     bridge = MusicBrainz(store) if prefs.musicbrainz else None
-    if prefs.learn:
+    if prefs.learn and retrain:
         learn.retrain(store)  # from all answers so far, with the current labeling rules
     model = learn.load(store)
 

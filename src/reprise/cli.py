@@ -36,8 +36,57 @@ def replace_old_reprise(port: int) -> bool:
     return False
 
 
+def flip_command(text: str) -> int:
+    """`reprise flip <link>`: print the same item on your other connected services."""
+    from . import flip
+    from .models import Match, Playlist
+    from .providers import PROVIDERS
+    from .store import Store
+    from .vault import Vault
+    from .web import saved_client
+
+    store = Store()
+    vault = Vault(store)
+    clients: dict = {}
+
+    def client(name: str):
+        if name not in clients:
+            clients[name] = saved_client(store, vault, PROVIDERS[name], name)
+        return clients[name]
+
+    connected = [n for n in PROVIDERS if store.get_setting(f"conn.{n}") is not None]
+    paused = lambda n: (store.get_setting(f"paused.{n}") or 0) > time.time()  # noqa: E731
+    try:
+        result = flip.run(store, PROVIDERS, client, connected, text, paused)
+    except (ValueError, LookupError) as e:
+        print(e, file=sys.stderr)
+        return 1
+    finally:
+        for name, c in clients.items():  # keep renewed logins, as the app does
+            vault.set(name, {**vault.get(name), "tokens": c.tokens()})
+    print(flip.all_links(result, PROVIDERS).splitlines()[0])
+    if isinstance(result.source, Playlist):
+        print("A playlist: open Reprise to transfer it.")
+    for name, m in result.results.items():
+        label = PROVIDERS[name].label
+        if not isinstance(m, Match):
+            print(f"{label:<14} could not check: {m}")
+        elif m.status == "matched":
+            print(f"{label:<14} {m.best.url}")
+        elif m.status == "review":
+            print(f"{label:<14} not sure, maybe {m.best.url}  (answer in Reprise: Convert)")
+        else:
+            print(f"{label:<14} not found")
+    return 0
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="reprise", description="Transfer playlists between streaming services.")
+    if sys.argv[1:2] == ["flip"]:
+        if len(sys.argv) < 3:
+            sys.exit("usage: reprise flip <link>")
+        sys.exit(flip_command(" ".join(sys.argv[2:])))
+    parser = argparse.ArgumentParser(prog="reprise", description="Transfer playlists between streaming services. "
+                                     "Convert one link: reprise flip <link>")
     parser.add_argument("--port", type=int, default=int(os.environ.get("REPRISE_PORT", 8765)))
     parser.add_argument("--host", default=os.environ.get("REPRISE_HOST", "127.0.0.1"),
                         help="address to listen on (default 127.0.0.1: this computer only; 0.0.0.0 on a server)")

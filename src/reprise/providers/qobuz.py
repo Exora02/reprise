@@ -1,4 +1,4 @@
-"""Qobuz has no official public API. This uses the Web Player API through Minim,
+"""Qobuz has no official public API. This uses the Web Player API,
 which can break when Qobuz changes its web player, and may not be allowed by
 Qobuz's terms of service. Use at your own risk.
 
@@ -85,6 +85,12 @@ def parse_artist(a: dict) -> Artist | None:
                   url=f"https://open.qobuz.com/artist/{a['id']}")
 
 
+# open.qobuz.com/track/1, play.qobuz.com/album/abc, www.qobuz.com/fr-fr/album/name/abc, .../interpreter/name/1
+_LINK = re.compile(r"(?:open|play)\.qobuz\.com/(track|album|artist|playlist)/(\w+)"
+                   r"|qobuz\.com/[a-z]{2}-[a-z]{2}/(album|interpreter|playlists)/[^/\s?#]+/(\w+)")
+_KINDS = {"interpreter": "artist", "playlists": "playlist"}
+
+
 def _some(items) -> list:
     return [x for x in items if x]
 
@@ -169,6 +175,20 @@ class Qobuz:
         library = {LIKED: "https://play.qobuz.com/user/library/favorites/tracks", ALBUMS: "https://play.qobuz.com/user/library/favorites/albums",
                    ARTISTS: "https://play.qobuz.com/user/library/favorites/artists"}
         return library.get(target) or "https://play.qobuz.com/playlist/{}".format(target)
+
+    @staticmethod
+    def parse_link(url: str) -> tuple[str, str] | None:
+        m = _LINK.search(url)
+        if not m:
+            return None
+        return (m[1], m[2]) if m[1] else (_KINDS.get(m[3], m[3]), m[4])
+
+    def lookup(self, kind: str, item_id: str):
+        """One track, album, artist or playlist by its id."""
+        if kind == "playlist":
+            return self.playlist(item_id)
+        parse = {"track": parse_track, "album": parse_album, "artist": parse_artist}[kind]
+        return parse(self.api.get(f"{kind}/get", **{f"{kind}_id": item_id}))
 
     # Library
 

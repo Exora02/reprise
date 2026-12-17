@@ -16,6 +16,7 @@ from .providers._http import PacedTransport, Pacer
 from .store import Store
 
 URL = "https://musicbrainz.org/ws/2/isrc/{}"
+PACE = Pacer(0.9)  # one pace for the whole process: conversions ask several services at once
 
 
 class MusicBrainz:
@@ -24,7 +25,7 @@ class MusicBrainz:
         self.http = httpx.Client(
             headers={"User-Agent": f"Reprise/{__version__} ( https://github.com/Exora02/reprise )",
                      "Accept": "application/json"},
-            transport=PacedTransport(transport or httpx.HTTPTransport(), Pacer(0.9)),
+            transport=PacedTransport(transport or httpx.HTTPTransport(), Pacer(0.9) if transport else PACE),
             timeout=20,
         )
 
