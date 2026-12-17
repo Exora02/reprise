@@ -103,7 +103,10 @@
 </div>
 {% endif %}
 
-<p class="note" style="margin-top:48px">From any page in your browser: drag
+<p class="note in-app" style="margin-top:48px" hidden>Share a link to Reprise from any app. To open
+  Spotify, TIDAL, Qobuz and YouTube Music links with Reprise directly, turn on its supported links:
+  <button type="button" class="link" onclick="RepriseApp.openLinkSettings()">Open by default settings</button></p>
+<p class="note in-browser" style="margin-top:48px">From any page in your browser: drag
   <a href="{{ bookmarklet }}" class="mono" onclick="event.preventDefault()">Convert in Reprise</a> to your bookmarks bar,
   then click it on a Spotify, TIDAL, Qobuz or YouTube Music page. When exactly one service has it for sure, it opens there directly.</p>
 
@@ -116,15 +119,24 @@ async function copy(text, btn) {
   }
   const was = btn.textContent; btn.textContent = "Copied"; setTimeout(() => btn.textContent = was, 1500);
 }
+const app = window.RepriseApp;  // inside the Android app
+if (app) {
+  document.querySelector(".in-app").hidden = false;
+  document.querySelector(".in-browser").hidden = true;
+}
 const paste = document.getElementById("paste");
-if (navigator.clipboard && navigator.clipboard.readText) {
+if (app || (navigator.clipboard && navigator.clipboard.readText)) {
   paste.hidden = false;
-  paste.onclick = async () => { document.getElementById("url").value = await navigator.clipboard.readText(); paste.form.requestSubmit(); };
+  paste.onclick = async () => {
+    document.getElementById("url").value = app ? app.paste() : await navigator.clipboard.readText();
+    paste.form.requestSubmit();
+  };
 }
 const share = document.getElementById("share");
-if (share && navigator.share) {
+if (share && (app || navigator.share)) {
   share.hidden = false;
-  share.onclick = () => navigator.share({text: {{ (share or "") | tojson }}}).catch(() => {});
+  const text = {{ (share or "") | tojson }};
+  share.onclick = () => app ? app.share(text) : navigator.share({text}).catch(() => {});
 }
 </script>
 {% endblock %}
