@@ -33,7 +33,7 @@ src/reprise/
   providers/
     _http.py      pacing transport: one request per slot, Retry-After, pause on long waits
     _api.py       JSON client and OAuth client (renewal on expiry or after a 401)
-    spotify.py, tidal.py, qobuz.py, youtube.py
+    spotify.py, tidal.py, qobuz.py, youtube.py, deezer.py
   templates/      Jinja pages; macros.html holds the pager
 packaging/        PyInstaller entry point and build script for the apps
 android/          the Android app: a Java shell (WebView) and Chaquopy running the Python package
@@ -123,6 +123,13 @@ Errors must start with the HTTP status (`ApiError`), so refusals stop a job clea
   `countryCode`. Relationship writes take 50 items at most. Playlist covers: create an artwork, upload, attach.
 - **Qobuz**: no public API. The app id and OAuth key come from the web player's bundle; login through
   `qobuz.com/signin/oauth`, which returns to the root URL with `?code_autorisation=`. No custom playlist covers.
+- **Deezer**: two APIs. The public one (`api.deezer.com`, no login, 50 requests per 5 seconds) for the catalog: it
+  answers errors with HTTP 200 and an `error` object (code 800 not found, 4 quota). `track/isrc:` returns one copy
+  only, so `by_isrc` also searches the title and keeps the same ISRC. The web player's `gw-light.php`, with the `arl`
+  cookie and a session token from `deezer.getUserData` (`checkForm`, renewed when refused), for the library and
+  writes: `deezer.pageProfile` (playlists, albums, artists tabs), `song.getFavoriteIds` then `song.getListData`,
+  `playlist.getSongs`, `playlist.create|addSongs|deleteSongs|delete`, `favorite_song.add`, `album.addFavorite`,
+  `artist.addFavorite`. Method names follow the deezer-py project.
 - **YouTube Music**: ytmusicapi with browser headers (cleaned of Windows line ends). No ISRC, so matching relies on
   title, artists, length and album; search keeps official songs. Likes go one request per song.
 

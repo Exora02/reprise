@@ -322,3 +322,13 @@ def test_artist_reason_says_what_was_tried():
     import pytest
     with pytest.raises(RuntimeError, match="429"):  # a refusal stops the job, it is not "no evidence"
         find(R("Stephen", "s"), ArtistCatalog([R("STEPHEN", "t")], {}), Prefs(), src_catalog=Refusing([], {}))
+
+
+def test_equal_copies_prefer_the_source_album():
+    from reprise.matcher import rank
+    from reprise.models import Candidate, Prefs, Track
+
+    src = Track(service="s", id="1", title="Song", artists=("A",), album="The Album", isrc="X")
+    single = Track(service="d", id="single", title="Song", artists=("A",), album="Song", isrc="X")
+    album = Track(service="d", id="album", title="Song", artists=("A",), album="The Album", isrc="X")
+    assert rank(src, [Candidate(single, 0.99), Candidate(album, 0.99)], Prefs()).best.id == "album"

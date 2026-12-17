@@ -22,7 +22,7 @@
 
 ---
 
-Reprise moves your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL**, **Qobuz** and **YouTube Music**, and converts a single song, album or artist link from one to the others. It runs on your computer, has no track limit, and is built around two rules:
+Reprise moves your playlists, liked songs, saved albums and followed artists between **Spotify**, **TIDAL**, **Qobuz**, **YouTube Music** and **Deezer**, and converts a single song, album or artist link from one to the others. It runs on your computer, has no track limit, and is built around two rules:
 
 1. **Never add the wrong song.** If a track has no real equivalent, Reprise says so. It does not quietly swap in the closest title. When it is not sure, it asks you.
 2. **Always pick the best version.** When a recording exists several times on the destination, Reprise takes the one available in your country, with your explicit or clean preference, at the highest quality, from the original album rather than a compilation.
@@ -92,17 +92,17 @@ Your answers are stored and reused, so Reprise never asks the same question twic
 
 ## What moves
 
-|  | Spotify | TIDAL | Qobuz | YouTube Music |
-|---|:---:|:---:|:---:|:---:|
-| Playlists, in order | read, write | read, write | read, write | read, write |
-| Liked songs | read, write | read, write | read, write | read, write |
-| Saved albums | read, write | read, write | read, write | read, write |
-| Followed artists | read, write | read, write | read, write | read, write (subscriptions) |
-| Playlist description | copied | copied | copied | copied |
-| Playlist cover | copied | copied | not possible, Qobuz builds its own | not possible |
-| Audio quality shown | not in the API | Lossless, Hi-Res, Atmos | exact bit depth and sample rate | one quality for all |
-| ISRC codes | yes | yes | yes | no: matched by title, artists, length |
-| API | official | official | unofficial (web player) | unofficial (through [ytmusicapi](https://github.com/sigma67/ytmusicapi)) |
+|  | Spotify | TIDAL | Qobuz | YouTube Music | Deezer |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Playlists, in order | read, write | read, write | read, write | read, write | read, write |
+| Liked songs | read, write | read, write | read, write | read, write | read, write (favorites) |
+| Saved albums | read, write | read, write | read, write | read, write | read, write |
+| Followed artists | read, write | read, write | read, write | read, write (subscriptions) | read, write |
+| Playlist description | copied | copied | copied | copied | copied |
+| Playlist cover | copied | copied | not possible, Qobuz builds its own | not possible | not possible |
+| Audio quality shown | not in the API | Lossless, Hi-Res, Atmos | exact bit depth and sample rate | one quality for all | one quality for all |
+| ISRC codes | yes | yes | yes | no: matched by title, artists, length | yes |
+| API | official | official | unofficial (web player) | unofficial (through [ytmusicapi](https://github.com/sigma67/ytmusicapi)) | official for the catalog, unofficial (web player) for your library |
 
 YouTube Music has no ISRC codes, so tracks to or from it are matched by title, artists, length and album. Expect a few more items to check. Search keeps official songs, not music videos or uploads.
 
@@ -112,7 +112,7 @@ If a song reaches the same destination twice (liked on Qobuz and on Spotify, say
 
 ## Using it
 
-- **Convert a link.** Paste a Spotify, TIDAL, Qobuz or YouTube Music link (a song, album or artist) under Convert: Reprise finds it on your other connected services with the same matching, and gives you Open, Copy and Share buttons. When it is not sure, pick the right one and it remembers. A playlist link becomes a transfer. From the browser, the "Convert in Reprise" bookmark opens the result directly when exactly one service has it. In a terminal: `reprise flip <link>`.
+- **Convert a link.** Paste a Spotify, TIDAL, Qobuz, YouTube Music or Deezer link (a song, album or artist) under Convert: Reprise finds it on your other connected services with the same matching, and gives you Open, Copy and Share buttons. When it is not sure, pick the right one and it remembers. A playlist link becomes a transfer. From the browser, the "Convert in Reprise" bookmark opens the result directly when exactly one service has it. In a terminal: `reprise flip <link>`.
 - **Dry run first.** Choose playlists, liked songs, albums or artists: Reprise matches everything and shows the result. Nothing is written until you press Add, and the summary then says what was added, what was already there, and opens the result on the destination.
 - **You have the last word.** Answer the items to check, or use "find" on any item to search the destination yourself and pick any result.
 - **Big libraries.** Pages of 100, a filter by title or artist, "Add all ready" for several transfers at once.
@@ -143,11 +143,11 @@ The apps are not signed with a paid certificate, so the first launch shows a war
 
 Download `reprise-<version>-android.apk` from the [latest release](https://github.com/Exora02/reprise/releases/latest) and open it (allow your browser to install apps when Android asks). Android 8 or newer, 64-bit. Reprise runs entirely on the phone, like on a computer.
 
-- **Share to Reprise.** In Spotify, TIDAL, Qobuz or YouTube Music, Share a song, album or artist, then pick Reprise: it converts the link. When exactly one of your services has it for sure, it opens there directly; otherwise you get the results.
-- **Open music links with Reprise.** Under Convert, "Open by default settings", turn on the supported links: tapping a Spotify, TIDAL, Qobuz or YouTube Music link then goes through Reprise.
+- **Share to Reprise.** In Spotify, TIDAL, Qobuz, YouTube Music or Deezer, Share a song, album or artist, then pick Reprise: it converts the link. When exactly one of your services has it for sure, it opens there directly; otherwise you get the results.
+- **Open music links with Reprise.** Under Convert, "Open by default settings", turn on the supported links: tapping a Spotify, TIDAL, Qobuz, YouTube Music or Deezer link then goes through Reprise.
 - **Keeps running.** A notification shows while Reprise runs, so transfers and syncs go on while you use other apps. Its Quit button stops Reprise.
 - **Updates.** Download the new APK and open it: your data and logins are kept. [Obtainium](https://github.com/ImranR98/Obtainium) can watch this repository and install new versions for you.
-- **Logins.** The phone has its own data: connect your services there too, with the same Client IDs (the redirect URI is the same). YouTube Music asks for request headers from a computer's browser: copy them there and send them to your phone.
+- **Logins.** The phone has its own data: connect your services there too, with the same Client IDs (the redirect URI is the same). YouTube Music and Deezer ask for a login copied from a computer's browser (request headers, a cookie): copy it there and send it to your phone.
 
 ### With Python
 
@@ -228,6 +228,16 @@ These headers are your Google session: Reprise keeps them with your other logins
 </details>
 
 <details>
+<summary><b>Deezer</b></summary>
+
+1. Open deezer.com in a computer's browser, signed in.
+2. Open the developer tools (F12): Storage tab in Firefox, Application tab in Chrome or Edge. Then Cookies, `https://www.deezer.com`.
+3. Copy the value of the cookie named `arl`, and paste it in Reprise.
+
+The cookie is your Deezer session: Reprise keeps it with your other logins, and signing out of Deezer in that browser revokes it. Deezer no longer accepts new developer apps, so Reprise reads and writes your library through its web player's access (the catalog uses Deezer's public API). It may break when Deezer changes, and may go against its terms of service. Liked songs, albums and artists are added one request each.
+</details>
+
+<details>
 <summary><b>Qobuz</b></summary>
 
 Press **Connect**: qobuz.com opens, you sign in there (with its captcha), and Qobuz sends you back to Reprise. Reprise never sees your password. Qobuz retired email and password logins for third-party tools in 2026; this is the same login its web player uses.
@@ -263,4 +273,4 @@ How it works, how to add a service, the service quirks, and how to release: [doc
 
 Reprise talks to Spotify, TIDAL and Qobuz with its own small client (`providers/_api.py`), and to YouTube Music through [ytmusicapi](https://github.com/sigma67/ytmusicapi) by sigma67. Versions before 0.4.0 used [Minim](https://github.com/bbye98/minim) by Benjamin Ye, which showed the way to many of these endpoints.
 
-Released under the [GPL-3.0](LICENSE) or later. Reprise is not affiliated with Spotify, TIDAL, Qobuz or YouTube.
+Released under the [GPL-3.0](LICENSE) or later. Reprise is not affiliated with Spotify, TIDAL, Qobuz, YouTube or Deezer.

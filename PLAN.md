@@ -3,9 +3,9 @@
 What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the code works is in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Where things stand (0.12)
+## Where things stand (0.13)
 
-- Four services, both ways: Spotify, TIDAL, Qobuz, YouTube Music. Playlists, liked songs, saved albums, followed artists.
+- Five services, both ways: Spotify, TIDAL, Qobuz, YouTube Music, Deezer (since 0.13.0). Playlists, liked songs, saved albums, followed artists.
 - Matching tested on live Spotify to TIDAL and Spotify to YouTube Music transfers; many fixes came from them.
 - Own API client for Spotify, TIDAL and Qobuz since 0.4.0 (Minim removed).
 - Apps for Windows, macOS (Apple silicon) and Linux, and the package on PyPI, published by `release.yml`.
@@ -16,7 +16,7 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 
 ## Next
 
-- Deezer as a full service: the public API for lookups by ISRC, and the web player's access (the `arl` cookie) for the library and writes.
+- Deezer links converted without connecting Deezer (its public API needs no login).
 - Android: an easier YouTube Music login on the phone.
 
 ## Road to 1.0
@@ -24,8 +24,8 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 1.0 means: it works for people who are not developers, and updates never break their data.
 
 **Proven on real accounts**
-- [ ] Each kind of item, in each direction between the four services, at least once (see the live-test checklist in docs/DEVELOPMENT.md)
-- [ ] Writes never run live yet: TIDAL liked songs, albums, artists and playlist deletion; Qobuz playlist creation; YouTube Music writes; playlist track removal on every service (used by sync)
+- [ ] Each kind of item, in each direction between the five services, at least once (see the live-test checklist in docs/DEVELOPMENT.md)
+- [ ] Writes never run live yet: TIDAL liked songs, albums, artists and playlist deletion; Qobuz playlist creation; YouTube Music writes; everything Deezer (only its catalog ran live); playlist track removal on every service (used by sync)
 - [ ] Token renewal over more than an hour, a quota pause and its resume
 - [ ] One library of 5000+ tracks from end to end
 - [ ] The "Open on ..." library links, checked per service
@@ -60,7 +60,6 @@ What shipped, version by version, is in [CHANGELOG.md](CHANGELOG.md). How the co
 - French interface
 - Smarter matching: learn from ISRC-confirmed pairs too, with a calibration report; MusicBrainz artist aliases for kanji and hanzi names
 - Intel Mac app; signed apps if the first-launch warnings become a problem
-- Deezer: new developer apps closed since 2024/2025; public playlists are readable without one
 - Apple Music: needs a paid developer account per user, or the web player's access with an Apple Music subscription (not planned)
 
 ## Upstream

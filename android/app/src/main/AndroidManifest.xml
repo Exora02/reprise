@@ -53,6 +53,10 @@
                 <data android:host="play.qobuz.com" />
                 <data android:host="www.qobuz.com" />
                 <data android:host="music.youtube.com" />
+                <data android:host="www.deezer.com" />
+                <data android:host="deezer.com" />
+                <data android:host="link.deezer.com" />
+                <data android:host="deezer.page.link" />
             </intent-filter>
         </activity>
 

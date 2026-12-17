@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version (0.x.0) can change behavior.
 
+## 0.13.0 (2026-12-17)
+
+### Added
+- Deezer, both ways: playlists, liked songs (favorites), saved albums and followed artists. The catalog uses Deezer's public API (lookups by ISRC and barcode), your library its web player's access, signed in with your `arl` cookie.
+- Deezer links in Convert, including link.deezer.com short links, and in the Android app's supported links.
+
+### Changed
+- When equal copies of a song exist (the album, a single, a soundtrack), the one on the same album as the source wins.
+
 ## 0.12.0 (2026-12-17)
 
 ### Added

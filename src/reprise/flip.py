@@ -18,7 +18,8 @@ from .store import Store
 
 _URL = re.compile(r"(?:https?://|spotify:)[^\s\"'<>]+")
 # Short links that only redirect to a real address.
-_SHORT = re.compile(r"https?://(?:spotify\.link|spoti\.fi|tidal\.link|link\.tidal\.com)/[^\s\"'<>]+")
+_SHORT = re.compile(r"https?://(?:spotify\.link|spoti\.fi|tidal\.link|link\.tidal\.com|link\.deezer\.com|deezer\.page\.link)"
+                    r"/[^\s\"'<>]+")
 NOT_A_LINK = "This is not a link Reprise can read. Paste a song, album, artist or playlist link from {}."
 SOURCE_AGE = 30 * 24 * 3600  # a track's details hardly change: read them again after a month
 

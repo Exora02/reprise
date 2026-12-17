@@ -208,6 +208,8 @@ def quality_key(c: Candidate, src: Item, prefs: Prefs) -> tuple:
         getattr(t, "bit_depth", None) or 0,
         getattr(t, "sample_rate", None) or 0,
         getattr(t, "album_type", "") != "compilation",
+        # Equal copies (the album, a single, a soundtrack): the one on the same album as the source.
+        bool(getattr(src, "album", "")) and fold(getattr(t, "album", "")) == fold(src.album),
         _remaster_ok(t, prefs),
         c.score,
     )
